@@ -9,6 +9,18 @@ import { getTrackingSummary } from '../github/tracking.js'
 import { DEFAULT_TIMEBOX_MS } from '../worker/timebox.js'
 
 /**
+ * Failed task information
+ */
+export interface FailedTaskInfo {
+  category: string
+  code: string
+  failedAt: string
+  hint: string
+  issueNumber: number
+  message: string
+}
+
+/**
  * Fleet status information
  */
 export interface FleetStatusInfo {
@@ -20,6 +32,7 @@ export interface FleetStatusInfo {
     remainingMs: number
     timeboxMs: number
   }
+  failedTasks: FailedTaskInfo[]
   state: WorkerState
   tasksCompleted: number
 }
@@ -183,6 +196,16 @@ static flags = {
         formatter.warning(`  ⚠ Overtime Tasks: ${summary.overtimeCount}`)
       }
     }
+
+    // Failed tasks section (Story 6.1: Failure Alerts)
+    if (fleet.failedTasks.length > 0) {
+      formatter.info('')
+      formatter.info('Failed Tasks:')
+      for (const failed of fleet.failedTasks) {
+        formatter.error(`✗ Task #${failed.issueNumber} failed: [${failed.category}] ${failed.code}: ${failed.message}`)
+        formatter.info(`  Hint: ${failed.hint}`)
+      }
+    }
   }
 }
 
@@ -196,6 +219,7 @@ interface StateFileData {
     remainingMs: number
     timeboxMs?: number
   }
+  failedTasks?: FailedTaskInfo[]
   state: WorkerState
   taskHistory?: Array<{ durationMs: number; timeboxMs?: number }>
   tasksCompleted: number
@@ -235,6 +259,7 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
 
     return {
       activeTask,
+      failedTasks: state.failedTasks ?? [],
       state: state.state,
       tasksCompleted: state.tasksCompleted,
     }
@@ -242,6 +267,7 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
     // No state file or invalid - return idle
     return {
       activeTask: null,
+      failedTasks: [],
       state: 'idle',
       tasksCompleted: 0,
     }

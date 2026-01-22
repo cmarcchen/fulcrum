@@ -1,12 +1,13 @@
 import { expect } from 'chai'
 
-import type { FleetStatusInfo, StatusResponse } from '../../src/commands/status.js'
+import type { FailedTaskInfo, FleetStatusInfo, StatusResponse } from '../../src/commands/status.js'
 
 describe('Status Command', () => {
   describe('FleetStatusInfo structure', () => {
     it('contains required fields', () => {
       const info: FleetStatusInfo = {
         activeTask: null,
+        failedTasks: [],
         state: 'idle',
         tasksCompleted: 0,
       }
@@ -14,6 +15,7 @@ describe('Status Command', () => {
       expect(info).to.have.property('state')
       expect(info).to.have.property('tasksCompleted')
       expect(info).to.have.property('activeTask')
+      expect(info).to.have.property('failedTasks')
     })
 
     it('supports active task information', () => {
@@ -26,6 +28,7 @@ describe('Status Command', () => {
           remainingMs: 1_740_000,
           timeboxMs: 1_800_000,
         },
+        failedTasks: [],
         state: 'executing',
         tasksCompleted: 5,
       }
@@ -46,6 +49,7 @@ describe('Status Command', () => {
           remainingMs: 0,
           timeboxMs: 1_800_000, // 30 minute timebox
         },
+        failedTasks: [],
         state: 'executing',
         tasksCompleted: 3,
       }
@@ -53,6 +57,30 @@ describe('Status Command', () => {
       expect(info.activeTask?.isOvertime).to.be.true
       expect(info.activeTask?.overtimeMs).to.equal(300_000)
       expect(info.activeTask?.timeboxMs).to.equal(1_800_000)
+    })
+
+    it('supports failed task tracking (Story 6.1)', () => {
+      const failedTask: FailedTaskInfo = {
+        category: 'GitHub',
+        code: 'API_ERROR',
+        failedAt: '2026-01-22T10:00:00Z',
+        hint: 'Check your network connection and try again',
+        issueNumber: 789,
+        message: 'Failed to fetch issue details',
+      }
+
+      const info: FleetStatusInfo = {
+        activeTask: null,
+        failedTasks: [failedTask],
+        state: 'failed',
+        tasksCompleted: 2,
+      }
+
+      expect(info.failedTasks).to.have.lengthOf(1)
+      expect(info.failedTasks[0].issueNumber).to.equal(789)
+      expect(info.failedTasks[0].category).to.equal('GitHub')
+      expect(info.failedTasks[0].code).to.equal('API_ERROR')
+      expect(info.failedTasks[0].hint).to.include('network')
     })
 
     it('supports all worker states', () => {
@@ -68,6 +96,7 @@ describe('Status Command', () => {
       for (const state of states) {
         const info: FleetStatusInfo = {
           activeTask: null,
+          failedTasks: [],
           state,
           tasksCompleted: 0,
         }
@@ -81,6 +110,7 @@ describe('Status Command', () => {
       const response: StatusResponse = {
         fleet: {
           activeTask: null,
+          failedTasks: [],
           state: 'idle',
           tasksCompleted: 0,
         },
@@ -95,6 +125,7 @@ describe('Status Command', () => {
       const response: StatusResponse = {
         fleet: {
           activeTask: null,
+          failedTasks: [],
           state: 'idle',
           tasksCompleted: 10,
         },
@@ -120,6 +151,7 @@ describe('Status Command', () => {
       const response: StatusResponse = {
         fleet: {
           activeTask: null,
+          failedTasks: [],
           state: 'idle',
           tasksCompleted: 2,
         },
@@ -143,6 +175,7 @@ describe('Status Command', () => {
       const response: StatusResponse = {
         fleet: {
           activeTask: null,
+          failedTasks: [],
           state: 'idle',
           tasksCompleted: 5,
         },
