@@ -186,6 +186,7 @@ export class ConfigError extends FulcrumError {
 export type TaskErrorCode =
   | 'ALREADY_CLAIMED'
   | 'BLOCKED'
+  | 'BRANCH_FAILED'
   | 'BUILD_FAILED'
   | 'INVALID_STATE'
   | 'NOT_FOUND'
@@ -195,6 +196,7 @@ const TASK_HINTS: Record<TaskErrorCode, string> = {
   ALREADY_CLAIMED: 'This issue is being worked on by another worker',
   BLOCKED:
     'The task has unresolved dependencies - check linked issues',
+  BRANCH_FAILED: 'Ensure git repository is clean and you have push access',
   BUILD_FAILED: 'Review build errors in the logs and fix the issues',
   INVALID_STATE: 'The task is in an unexpected state - check its status',
   NOT_FOUND: 'The task may have been completed or cancelled',
