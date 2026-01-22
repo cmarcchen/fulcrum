@@ -9,11 +9,30 @@ import pino, { Logger, LoggerOptions } from 'pino'
 
 // Sensitive patterns to redact from logs (NFR8)
 const SENSITIVE_PATTERNS = [
+  // GitHub tokens
   /ghp_[a-zA-Z0-9]{30,}/g, // GitHub personal access tokens
   /gho_[a-zA-Z0-9]{30,}/g, // GitHub OAuth tokens
   /github_pat_[a-zA-Z0-9_]{22,}/g, // GitHub fine-grained PATs
-  /sk[_-][a-zA-Z0-9_]{20,}/g, // API keys (sk_ or sk- prefixed)
+
+  // API keys
+  /sk[_-][a-zA-Z0-9_]{20,}/g, // OpenAI/Anthropic style API keys
   /Bearer\s+[a-zA-Z0-9._-]+/gi, // Bearer tokens
+
+  // AWS credentials
+  /AKIA[0-9A-Z]{16}/g, // AWS Access Key ID
+  /aws_secret_access_key["\s:=]+[A-Za-z0-9/+=]{40}/gi, // AWS Secret Key
+
+  // Database connection strings
+  /mongodb(?:\+srv)?:\/\/[^\s"']+/gi, // MongoDB
+  /postgres(?:ql)?:\/\/[^\s"']+/gi, // PostgreSQL
+  /mysql:\/\/[^\s"']+/gi, // MySQL
+  /redis:\/\/[^\s"']+/gi, // Redis
+
+  // Private keys
+  /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----/g,
+
+  // Generic patterns
+  /[a-zA-Z0-9_-]*(?:api[_-]?key|secret|password|credential)[a-zA-Z0-9_-]*["\s:=]+[^\s"',]{8,}/gi,
 ]
 
 /**
@@ -79,12 +98,13 @@ export function getLogsDir(): string {
 }
 
 /**
- * Ensure logs directory exists
+ * Ensure logs directory exists with restrictive permissions
  */
 function ensureLogsDir(): void {
   const logsDir = getLogsDir()
   if (!fs.existsSync(logsDir)) {
-    fs.mkdirSync(logsDir, { recursive: true })
+    // Create with restrictive permissions (owner only: rwx------)
+    fs.mkdirSync(logsDir, { mode: 0o700, recursive: true })
   }
 }
 

@@ -207,4 +207,22 @@ describe('Process Management', () => {
       expect(result.stderr.trim()).to.equal('error')
     })
   })
+
+  describe('command allowlist (security)', () => {
+    it('allows whitelisted commands', async () => {
+      // These should not throw
+      const result = await runProcess('echo', { args: ['allowed'] })
+      expect(result.exitCode).to.equal(0)
+    })
+
+    it('rejects non-whitelisted commands', () => {
+      expect(() => spawnProcess('dangerous_command')).to.throw(
+        'Command not allowed: dangerous_command',
+      )
+    })
+
+    it('rejects commands with path traversal', () => {
+      expect(() => spawnProcess('/bin/rm')).to.throw('Command not allowed')
+    })
+  })
 })

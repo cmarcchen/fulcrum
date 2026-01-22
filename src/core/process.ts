@@ -4,14 +4,52 @@
  */
 
 import { execa, type Result, type ResultPromise } from 'execa'
+import path from 'node:path'
 
-import { ClaudeError } from './errors.js'
+import { ClaudeError, ConfigError } from './errors.js'
 import { createContextLogger, getLogger, type LogContext } from './logger.js'
 
 /**
  * Default graceful shutdown timeout in milliseconds (30 seconds)
  */
 export const DEFAULT_GRACEFUL_TIMEOUT = 30_000
+
+/**
+ * Allowlist of commands that can be executed
+ * This prevents arbitrary command execution
+ */
+const ALLOWED_COMMANDS = new Set([
+  // Core Fulcrum commands
+  'claude', // Claude Code CLI
+  // Safe Unix utilities (used in tests and scripts)
+  'echo', // Output text
+  'false', // Exit failure
+
+  'gh', // GitHub CLI
+  'git', // Git operations
+  // Package management
+  'node', // Node.js runtime
+
+  'npm', // Package management
+  'npx', // Package runner
+  'pwd', // Print working directory
+  'sleep', // Wait (for timeouts in tests)
+  'true', // Exit success
+])
+
+/**
+ * Validate that a command is in the allowlist
+ * @throws ConfigError if command is not allowed
+ */
+function validateCommand(command: string): void {
+  const baseCommand = path.basename(command)
+  if (!ALLOWED_COMMANDS.has(baseCommand)) {
+    throw new ConfigError(
+      'INVALID_CONFIG',
+      `Command not allowed: ${command}. Allowed commands: ${[...ALLOWED_COMMANDS].join(', ')}`,
+    )
+  }
+}
 
 /**
  * Result of a spawned process
@@ -103,6 +141,9 @@ export function spawnProcess(
   const logger = logContext
     ? createContextLogger(getLogger(), logContext)
     : getLogger()
+
+  // Security: Validate command is in allowlist
+  validateCommand(command)
 
   const startTime = Date.now()
 

@@ -39,7 +39,9 @@ describe('Logger', () => {
     it('redacts API keys', () => {
       const input = 'api_key="sk_test_abc123def456ghi789jkl012mno345pqr678stu901vwx"'
       const result = redactSensitive(input)
-      expect(result).to.equal('api_key="[REDACTED]"')
+      // Pattern redacts the entire key=value pair for maximum security
+      expect(result).to.include('[REDACTED]')
+      expect(result).not.to.include('sk_test_')
     })
 
     it('preserves non-sensitive data', () => {
