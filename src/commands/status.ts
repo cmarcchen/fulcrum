@@ -141,7 +141,7 @@ static flags = {
 
       // Output results
       if (flags.json) {
-        formatter.data(response)
+        formatter.data({ ...response } as Record<string, unknown>)
       } else {
         this.outputHumanReadable(response, formatter)
       }
