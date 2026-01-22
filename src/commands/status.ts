@@ -6,6 +6,7 @@ import { ConfigError } from '../core/errors.js'
 import { getLogger } from '../core/logger.js'
 import { createFormatter, formatDuration } from '../core/output.js'
 import { getTrackingSummary } from '../github/tracking.js'
+import { DEFAULT_TIMEBOX_MS } from '../worker/timebox.js'
 
 /**
  * Fleet status information
@@ -13,8 +14,11 @@ import { getTrackingSummary } from '../github/tracking.js'
 export interface FleetStatusInfo {
   activeTask: null | {
     durationMs: number
+    isOvertime: boolean
     issueNumber: number
+    overtimeMs: number
     remainingMs: number
+    timeboxMs: number
   }
   state: WorkerState
   tasksCompleted: number
@@ -31,6 +35,7 @@ export interface StatusResponse {
     avgDurationMs: null | number
     failCount: number
     mergedCount: number
+    overtimeCount: number
     passCount: number
     totalPRs: number
   }
@@ -89,14 +94,15 @@ static flags = {
           repo,
         })
 
-        // Get average duration from state file if available
-        const avgDurationMs = await getAverageDuration()
+        // Get average duration and overtime count from state file if available
+        const { avgDurationMs, overtimeCount } = await getTaskStats()
 
         response.summary = {
           accuracy: trackingSummary.accuracy,
           avgDurationMs,
           failCount: trackingSummary.failCount,
           mergedCount: trackingSummary.mergedCount,
+          overtimeCount,
           passCount: trackingSummary.passCount,
           totalPRs: trackingSummary.totalCount,
         }
@@ -146,6 +152,13 @@ static flags = {
       formatter.info(`  Issue: #${fleet.activeTask.issueNumber}`)
       formatter.info(`  Duration: ${formatDuration(fleet.activeTask.durationMs)}`)
       formatter.info(`  Remaining: ${formatDuration(fleet.activeTask.remainingMs)}`)
+
+      // Overtime warning
+      if (fleet.activeTask.isOvertime) {
+        formatter.warning(
+          `⚠ Task #${fleet.activeTask.issueNumber} exceeded time-box by ${formatDuration(fleet.activeTask.overtimeMs)}`
+        )
+      }
     }
 
     // Summary section
@@ -164,8 +177,28 @@ static flags = {
       if (summary.accuracy !== null) {
         formatter.info(`  Accuracy: ${Math.round(summary.accuracy * 100)}%`)
       }
+
+      // Overtime warning in summary
+      if (summary.overtimeCount > 0) {
+        formatter.warning(`  ⚠ Overtime Tasks: ${summary.overtimeCount}`)
+      }
     }
   }
+}
+
+/**
+ * State file structure
+ */
+interface StateFileData {
+  activeTask?: {
+    durationMs: number
+    issueNumber: number
+    remainingMs: number
+    timeboxMs?: number
+  }
+  state: WorkerState
+  taskHistory?: Array<{ durationMs: number; timeboxMs?: number }>
+  tasksCompleted: number
 }
 
 /**
@@ -180,8 +213,31 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
 
   try {
     const content = await readFile(stateFile, 'utf8')
-    const state = JSON.parse(content) as FleetStatusInfo
-    return state
+    const state = JSON.parse(content) as StateFileData
+
+    // Calculate overtime if there's an active task
+    let activeTask: FleetStatusInfo['activeTask'] = null
+
+    if (state.activeTask) {
+      const timeboxMs = state.activeTask.timeboxMs ?? DEFAULT_TIMEBOX_MS
+      const isOvertime = state.activeTask.durationMs > timeboxMs
+      const overtimeMs = Math.max(0, state.activeTask.durationMs - timeboxMs)
+
+      activeTask = {
+        durationMs: state.activeTask.durationMs,
+        isOvertime,
+        issueNumber: state.activeTask.issueNumber,
+        overtimeMs,
+        remainingMs: state.activeTask.remainingMs,
+        timeboxMs,
+      }
+    }
+
+    return {
+      activeTask,
+      state: state.state,
+      tasksCompleted: state.tasksCompleted,
+    }
   } catch {
     // No state file or invalid - return idle
     return {
@@ -209,16 +265,17 @@ function formatState(state: WorkerState): string {
 }
 
 /**
- * State file with task history
+ * Task stats result
  */
-interface StateWithHistory {
-  taskHistory?: Array<{ durationMs: number }>
+interface TaskStats {
+  avgDurationMs: null | number
+  overtimeCount: number
 }
 
 /**
- * Get average task duration from state file history
+ * Get task statistics from state file history
  */
-async function getAverageDuration(): Promise<null | number> {
+async function getTaskStats(): Promise<TaskStats> {
   const { readFile } = await import('node:fs/promises')
   const { join } = await import('node:path')
 
@@ -226,15 +283,27 @@ async function getAverageDuration(): Promise<null | number> {
 
   try {
     const content = await readFile(stateFile, 'utf8')
-    const state = JSON.parse(content) as StateWithHistory
+    const state = JSON.parse(content) as StateFileData
 
     if (!state.taskHistory || state.taskHistory.length === 0) {
-      return null
+      return { avgDurationMs: null, overtimeCount: 0 }
     }
 
+    // Calculate average duration
     const totalMs = state.taskHistory.reduce((sum, task) => sum + task.durationMs, 0)
-    return Math.round(totalMs / state.taskHistory.length)
+    const avgDurationMs = Math.round(totalMs / state.taskHistory.length)
+
+    // Count overtime tasks
+    let overtimeCount = 0
+    for (const task of state.taskHistory) {
+      const timeboxMs = task.timeboxMs ?? DEFAULT_TIMEBOX_MS
+      if (task.durationMs > timeboxMs) {
+        overtimeCount++
+      }
+    }
+
+    return { avgDurationMs, overtimeCount }
   } catch {
-    return null
+    return { avgDurationMs: null, overtimeCount: 0 }
   }
 }

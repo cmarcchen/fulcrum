@@ -20,8 +20,11 @@ describe('Status Command', () => {
       const info: FleetStatusInfo = {
         activeTask: {
           durationMs: 60_000,
+          isOvertime: false,
           issueNumber: 123,
+          overtimeMs: 0,
           remainingMs: 1_740_000,
+          timeboxMs: 1_800_000,
         },
         state: 'executing',
         tasksCompleted: 5,
@@ -31,6 +34,25 @@ describe('Status Command', () => {
       expect(info.activeTask?.issueNumber).to.equal(123)
       expect(info.activeTask?.durationMs).to.equal(60_000)
       expect(info.activeTask?.remainingMs).to.equal(1_740_000)
+    })
+
+    it('supports overtime tracking (Story 5.5)', () => {
+      const info: FleetStatusInfo = {
+        activeTask: {
+          durationMs: 2_100_000, // 35 minutes
+          isOvertime: true,
+          issueNumber: 456,
+          overtimeMs: 300_000, // 5 minutes overtime
+          remainingMs: 0,
+          timeboxMs: 1_800_000, // 30 minute timebox
+        },
+        state: 'executing',
+        tasksCompleted: 3,
+      }
+
+      expect(info.activeTask?.isOvertime).to.be.true
+      expect(info.activeTask?.overtimeMs).to.equal(300_000)
+      expect(info.activeTask?.timeboxMs).to.equal(1_800_000)
     })
 
     it('supports all worker states', () => {
@@ -82,6 +104,7 @@ describe('Status Command', () => {
           avgDurationMs: 300_000,
           failCount: 2,
           mergedCount: 8,
+          overtimeCount: 1,
           passCount: 8,
           totalPRs: 10,
         },
@@ -106,6 +129,7 @@ describe('Status Command', () => {
           avgDurationMs: null,
           failCount: 0,
           mergedCount: 0,
+          overtimeCount: 0,
           passCount: 2,
           totalPRs: 2,
         },
@@ -113,6 +137,28 @@ describe('Status Command', () => {
 
       expect(response.summary?.accuracy).to.be.null
       expect(response.summary?.avgDurationMs).to.be.null
+    })
+
+    it('tracks overtime count in summary (Story 5.5)', () => {
+      const response: StatusResponse = {
+        fleet: {
+          activeTask: null,
+          state: 'idle',
+          tasksCompleted: 5,
+        },
+        repository: 'owner/repo',
+        summary: {
+          accuracy: 0.6,
+          avgDurationMs: 2_000_000,
+          failCount: 2,
+          mergedCount: 3,
+          overtimeCount: 2,
+          passCount: 3,
+          totalPRs: 5,
+        },
+      }
+
+      expect(response.summary?.overtimeCount).to.equal(2)
     })
   })
 
