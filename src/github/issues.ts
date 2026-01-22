@@ -60,6 +60,7 @@ const SKIP_LABELS = new Set([
   'blocked',
   'discussion',
   'duplicate',
+  'fulcrum:claimed',  // Already claimed by a worker
   'invalid',
   'question',
   'wontfix',
