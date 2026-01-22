@@ -1,6 +1,11 @@
 import { expect } from 'chai'
 
-import type { FailedTaskInfo, FleetStatusInfo, StatusResponse } from '../../src/commands/status.js'
+import type {
+  FailedTaskInfo,
+  FleetStatusInfo,
+  SkippedTaskInfo,
+  StatusResponse,
+} from '../../src/commands/status.js'
 
 describe('Status Command', () => {
   describe('FleetStatusInfo structure', () => {
@@ -8,6 +13,7 @@ describe('Status Command', () => {
       const info: FleetStatusInfo = {
         activeTask: null,
         failedTasks: [],
+        skippedTasks: [],
         state: 'idle',
         tasksCompleted: 0,
       }
@@ -16,6 +22,7 @@ describe('Status Command', () => {
       expect(info).to.have.property('tasksCompleted')
       expect(info).to.have.property('activeTask')
       expect(info).to.have.property('failedTasks')
+      expect(info).to.have.property('skippedTasks')
     })
 
     it('supports active task information', () => {
@@ -29,6 +36,7 @@ describe('Status Command', () => {
           timeboxMs: 1_800_000,
         },
         failedTasks: [],
+        skippedTasks: [],
         state: 'executing',
         tasksCompleted: 5,
       }
@@ -50,6 +58,7 @@ describe('Status Command', () => {
           timeboxMs: 1_800_000, // 30 minute timebox
         },
         failedTasks: [],
+        skippedTasks: [],
         state: 'executing',
         tasksCompleted: 3,
       }
@@ -72,6 +81,7 @@ describe('Status Command', () => {
       const info: FleetStatusInfo = {
         activeTask: null,
         failedTasks: [failedTask],
+        skippedTasks: [],
         state: 'failed',
         tasksCompleted: 2,
       }
@@ -83,6 +93,26 @@ describe('Status Command', () => {
       expect(info.failedTasks[0].hint).to.include('network')
     })
 
+    it('supports skipped task tracking (Story 6.4)', () => {
+      const skippedTask: SkippedTaskInfo = {
+        issueNumber: 321,
+        reason: 'Missing context - no acceptance criteria',
+        skippedAt: '2026-01-22T11:00:00Z',
+      }
+
+      const info: FleetStatusInfo = {
+        activeTask: null,
+        failedTasks: [],
+        skippedTasks: [skippedTask],
+        state: 'idle',
+        tasksCompleted: 4,
+      }
+
+      expect(info.skippedTasks).to.have.lengthOf(1)
+      expect(info.skippedTasks[0].issueNumber).to.equal(321)
+      expect(info.skippedTasks[0].reason).to.include('Missing context')
+    })
+
     it('supports all worker states', () => {
       const states: FleetStatusInfo['state'][] = [
         'idle',
@@ -91,12 +121,14 @@ describe('Status Command', () => {
         'testing',
         'completed',
         'failed',
+        'skipped',
       ]
 
       for (const state of states) {
         const info: FleetStatusInfo = {
           activeTask: null,
           failedTasks: [],
+          skippedTasks: [],
           state,
           tasksCompleted: 0,
         }
@@ -111,6 +143,7 @@ describe('Status Command', () => {
         fleet: {
           activeTask: null,
           failedTasks: [],
+          skippedTasks: [],
           state: 'idle',
           tasksCompleted: 0,
         },
@@ -126,6 +159,7 @@ describe('Status Command', () => {
         fleet: {
           activeTask: null,
           failedTasks: [],
+          skippedTasks: [],
           state: 'idle',
           tasksCompleted: 10,
         },
@@ -152,6 +186,7 @@ describe('Status Command', () => {
         fleet: {
           activeTask: null,
           failedTasks: [],
+          skippedTasks: [],
           state: 'idle',
           tasksCompleted: 2,
         },
@@ -176,6 +211,7 @@ describe('Status Command', () => {
         fleet: {
           activeTask: null,
           failedTasks: [],
+          skippedTasks: [],
           state: 'idle',
           tasksCompleted: 5,
         },

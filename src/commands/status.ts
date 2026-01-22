@@ -21,6 +21,15 @@ export interface FailedTaskInfo {
 }
 
 /**
+ * Skipped task information
+ */
+export interface SkippedTaskInfo {
+  issueNumber: number
+  reason: string
+  skippedAt: string
+}
+
+/**
  * Fleet status information
  */
 export interface FleetStatusInfo {
@@ -33,6 +42,7 @@ export interface FleetStatusInfo {
     timeboxMs: number
   }
   failedTasks: FailedTaskInfo[]
+  skippedTasks: SkippedTaskInfo[]
   state: WorkerState
   tasksCompleted: number
 }
@@ -206,6 +216,15 @@ static flags = {
         formatter.info(`  Hint: ${failed.hint}`)
       }
     }
+
+    // Skipped tasks section (Story 6.4: Task Skipping)
+    if (fleet.skippedTasks.length > 0) {
+      formatter.info('')
+      formatter.info('Skipped Tasks:')
+      for (const skipped of fleet.skippedTasks) {
+        formatter.warning(`⏭ Task #${skipped.issueNumber} skipped: ${skipped.reason}`)
+      }
+    }
   }
 }
 
@@ -220,6 +239,7 @@ interface StateFileData {
     timeboxMs?: number
   }
   failedTasks?: FailedTaskInfo[]
+  skippedTasks?: SkippedTaskInfo[]
   state: WorkerState
   taskHistory?: Array<{ durationMs: number; timeboxMs?: number }>
   tasksCompleted: number
@@ -260,6 +280,7 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
     return {
       activeTask,
       failedTasks: state.failedTasks ?? [],
+      skippedTasks: state.skippedTasks ?? [],
       state: state.state,
       tasksCompleted: state.tasksCompleted,
     }
@@ -268,6 +289,7 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
     return {
       activeTask: null,
       failedTasks: [],
+      skippedTasks: [],
       state: 'idle',
       tasksCompleted: 0,
     }
@@ -284,6 +306,7 @@ function formatState(state: WorkerState): string {
     executing: '⚙️ Executing',
     failed: '✗ Failed',
     idle: '💤 Idle',
+    skipped: '⏭ Skipped',
     testing: '🧪 Testing',
   }
 

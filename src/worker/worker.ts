@@ -18,7 +18,16 @@ import { createTimebox, type TimeboxManager, type TimeboxStatus } from './timebo
 /**
  * Worker state
  */
-export type WorkerState = 'claiming' | 'completed' | 'executing' | 'failed' | 'idle' | 'testing'
+export type WorkerState = 'claiming' | 'completed' | 'executing' | 'failed' | 'idle' | 'skipped' | 'testing'
+
+/**
+ * Skip reason for blocked tasks
+ */
+export interface SkipReason {
+  category: string
+  code: string
+  message: string
+}
 
 /**
  * Task completion result
@@ -28,6 +37,7 @@ export interface TaskCompletionResult {
   durationMs: number
   executionResult: ExecutionResult | null
   issueNumber: null | number
+  skipReason: null | SkipReason
   state: WorkerState
   testResult: null | TestResult
 }
@@ -135,6 +145,7 @@ export class Worker {
       durationMs: 0,
       executionResult: null,
       issueNumber: null,
+      skipReason: null,
       state: 'idle',
       testResult: null,
     }
