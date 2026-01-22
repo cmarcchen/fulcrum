@@ -79,6 +79,7 @@ describe('Status Command', () => {
         repository: 'owner/repo',
         summary: {
           accuracy: 0.8,
+          avgDurationMs: 300_000,
           failCount: 2,
           mergedCount: 8,
           passCount: 8,
@@ -89,6 +90,7 @@ describe('Status Command', () => {
       expect(response.summary).to.not.be.undefined
       expect(response.summary?.totalPRs).to.equal(10)
       expect(response.summary?.accuracy).to.equal(0.8)
+      expect(response.summary?.avgDurationMs).to.equal(300_000)
     })
 
     it('handles null accuracy in summary', () => {
@@ -101,6 +103,7 @@ describe('Status Command', () => {
         repository: 'owner/repo',
         summary: {
           accuracy: null,
+          avgDurationMs: null,
           failCount: 0,
           mergedCount: 0,
           passCount: 2,
@@ -109,6 +112,7 @@ describe('Status Command', () => {
       }
 
       expect(response.summary?.accuracy).to.be.null
+      expect(response.summary?.avgDurationMs).to.be.null
     })
   })
 

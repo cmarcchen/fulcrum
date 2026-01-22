@@ -28,6 +28,7 @@ export interface StatusResponse {
   repository: string
   summary?: {
     accuracy: null | number
+    avgDurationMs: null | number
     failCount: number
     mergedCount: number
     passCount: number
@@ -88,8 +89,12 @@ static flags = {
           repo,
         })
 
+        // Get average duration from state file if available
+        const avgDurationMs = await getAverageDuration()
+
         response.summary = {
           accuracy: trackingSummary.accuracy,
+          avgDurationMs,
           failCount: trackingSummary.failCount,
           mergedCount: trackingSummary.mergedCount,
           passCount: trackingSummary.passCount,
@@ -152,6 +157,10 @@ static flags = {
       formatter.info(`  FAIL: ${summary.failCount}`)
       formatter.info(`  Merged: ${summary.mergedCount}`)
 
+      if (summary.avgDurationMs !== null) {
+        formatter.info(`  Avg Duration: ${formatDuration(summary.avgDurationMs)}`)
+      }
+
       if (summary.accuracy !== null) {
         formatter.info(`  Accuracy: ${Math.round(summary.accuracy * 100)}%`)
       }
@@ -197,4 +206,35 @@ function formatState(state: WorkerState): string {
   }
 
   return stateMap[state] ?? state
+}
+
+/**
+ * State file with task history
+ */
+interface StateWithHistory {
+  taskHistory?: Array<{ durationMs: number }>
+}
+
+/**
+ * Get average task duration from state file history
+ */
+async function getAverageDuration(): Promise<null | number> {
+  const { readFile } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+
+  const stateFile = join(process.cwd(), '.fulcrum', 'state.json')
+
+  try {
+    const content = await readFile(stateFile, 'utf8')
+    const state = JSON.parse(content) as StateWithHistory
+
+    if (!state.taskHistory || state.taskHistory.length === 0) {
+      return null
+    }
+
+    const totalMs = state.taskHistory.reduce((sum, task) => sum + task.durationMs, 0)
+    return Math.round(totalMs / state.taskHistory.length)
+  } catch {
+    return null
+  }
 }
