@@ -1,0 +1,111 @@
+import { Command, Flags } from '@oclif/core'
+
+import { loadConfig } from '../core/config.js'
+import { getLogger } from '../core/logger.js'
+import { createFormatter, formatCount, formatDuration } from '../core/output.js'
+import { ensureAuthenticated } from '../github/auth.js'
+import { getActionableIssues } from '../github/issues.js'
+
+/**
+ * Fleet status information
+ */
+interface FleetStatus {
+  authenticated: boolean
+  availableIssues: number
+  initialized: boolean
+  repository: string
+  startupTimeMs: number
+}
+
+export default class Start extends Command {
+  static description = 'Start fleet operations on the configured repository'
+  static examples = [
+    '<%= config.bin %> <%= command.id %>',
+    '<%= config.bin %> <%= command.id %> --json',
+  ]
+  static flags = {
+    json: Flags.boolean({
+      default: false,
+      description: 'Output in JSON format',
+    }),
+  }
+
+  async run(): Promise<void> {
+    const logger = getLogger()
+    const { flags } = await this.parse(Start)
+    const formatter = createFormatter(this.log.bind(this), flags.json)
+    const startTime = Date.now()
+
+    try {
+      // Step 1: Load configuration (verifies initialization)
+      logger.debug('Loading configuration')
+      const config = loadConfig()
+      const { host, owner, repo } = config.github
+
+      logger.info({ owner, repo }, 'Starting fleet')
+
+      // Step 2: Verify authentication
+      logger.debug({ host }, 'Verifying authentication')
+      await ensureAuthenticated(host)
+
+      // Step 3: Discover actionable issues
+      logger.debug('Discovering issues')
+      const issues = await getActionableIssues(owner, repo, { host })
+
+      const startupTimeMs = Date.now() - startTime
+      const status: FleetStatus = {
+        authenticated: true,
+        availableIssues: issues.length,
+        initialized: true,
+        repository: `${owner}/${repo}`,
+        startupTimeMs,
+      }
+
+      logger.info(
+        { availableIssues: issues.length, startupTimeMs },
+        'Fleet started'
+      )
+
+      // Output results
+      if (flags.json) {
+        formatter.data({
+          ...status,
+          issues: issues.map((i) => ({
+            number: i.number,
+            title: i.title,
+            url: i.url,
+          })),
+        })
+      } else if (issues.length === 0) {
+        formatter.warning('No actionable issues found in repository')
+        formatter.info(`Repository: ${owner}/${repo}`)
+        formatter.info('Create GitHub issues with clear descriptions to get started')
+      } else {
+        formatter.success(
+          `Fleet started with ${formatCount(issues.length, 'available task', 'available tasks')}`
+        )
+        formatter.info(`Repository: ${owner}/${repo}`)
+        formatter.info(`Startup time: ${formatDuration(startupTimeMs)}`)
+
+        formatter.blank()
+        formatter.section('Available Tasks')
+
+        // Show first 5 issues
+        const displayIssues = issues.slice(0, 5)
+        for (const issue of displayIssues) {
+          formatter.list([`#${issue.number}: ${issue.title}`])
+        }
+
+        if (issues.length > 5) {
+          formatter.info(`... and ${issues.length - 5} more`)
+        }
+
+        formatter.blank()
+        formatter.info('Note: Worker task execution will be available in a future update')
+      }
+    } catch (error) {
+      formatter.outputError(error)
+      this.exit(1)
+    }
+  }
+}
