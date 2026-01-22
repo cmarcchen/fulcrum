@@ -8,8 +8,9 @@
     "target": "es2022",
     "moduleResolution": "node16"
   },
-  "include": ["./src/**/*"],
+  "include": ["./src/**/*", "./global.d.ts"],
   "ts-node": {
-    "esm": true
+    "esm": true,
+    "files": true
   }
 }
