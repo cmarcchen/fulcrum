@@ -141,12 +141,16 @@ export class ClaudeError extends FulcrumError {
 // =============================================================================
 
 export type ConfigErrorCode =
+  | 'ALREADY_INITIALIZED'
   | 'INVALID_CONFIG'
   | 'INVALID_REPO_URL'
   | 'MISSING_CONFIG'
   | 'MISSING_ENV_VAR'
+  | 'NOT_INITIALIZED'
 
 const CONFIG_HINTS: Record<ConfigErrorCode, string> = {
+  ALREADY_INITIALIZED:
+    "Use 'fulcrum init --force' to reinitialize",
   INVALID_CONFIG:
     "Check your configuration file format and required fields",
   INVALID_REPO_URL:
@@ -154,6 +158,8 @@ const CONFIG_HINTS: Record<ConfigErrorCode, string> = {
   MISSING_CONFIG:
     "Run 'fulcrum init <repo>' to initialize the project",
   MISSING_ENV_VAR: 'Set the required environment variable and try again',
+  NOT_INITIALIZED:
+    "Run 'fulcrum init <repo-url>' to initialize",
 }
 
 /**
