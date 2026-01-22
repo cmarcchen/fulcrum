@@ -137,15 +137,63 @@ describe('Pull Request Creation', () => {
     })
   })
 
-  describe('confidence labels', () => {
-    it('generates correct label names', () => {
-      // Note: getConfidenceLabel is tested in confidence.test.ts
-      // Here we just verify the expected format
+  describe('confidence tagging (Story 4.3)', () => {
+    it('includes fulcrum:pass label format', () => {
       const passLabel = 'fulcrum:pass'
-      const failLabel = 'fulcrum:fail'
-
       expect(passLabel).to.match(/^fulcrum:/)
+    })
+
+    it('includes fulcrum:fail label format', () => {
+      const failLabel = 'fulcrum:fail'
       expect(failLabel).to.match(/^fulcrum:/)
+    })
+
+    it('includes confidence section in PR body', () => {
+      const issue = mockIssue(123, 'Fix bug')
+      const confidence = mockConfidence('PASS', 0.85)
+
+      const body = generatePRBody(issue, confidence)
+
+      expect(body).to.include('## Confidence Assessment')
+      expect(body).to.include('### Factors')
+    })
+
+    it('includes confidence reasoning in PR body', () => {
+      const issue = mockIssue(123, 'Fix bug')
+      const confidence = mockConfidence('PASS', 0.85)
+
+      const body = generatePRBody(issue, confidence)
+
+      expect(body).to.include(confidence.reasoning)
+    })
+  })
+
+  describe('issue linking (Story 4.4)', () => {
+    it('includes Closes syntax in PR body', () => {
+      const issue = mockIssue(456, 'Add feature')
+      const confidence = mockConfidence('PASS', 0.9)
+
+      const body = generatePRBody(issue, confidence)
+
+      expect(body).to.include('Closes #456')
+    })
+
+    it('includes issue number in Related Issue section', () => {
+      const issue = mockIssue(789, 'Fix error')
+      const confidence = mockConfidence('FAIL', 0.5)
+
+      const body = generatePRBody(issue, confidence)
+
+      expect(body).to.include('## Related Issue')
+      expect(body).to.include('#789')
+    })
+
+    it('PR title references issue number', () => {
+      const issue = mockIssue(999, 'Important fix')
+
+      const title = generatePRTitle(issue)
+
+      expect(title).to.include('#999')
     })
   })
 
