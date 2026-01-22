@@ -118,7 +118,7 @@ static flags = {
       }
     } catch (error) {
       if (error instanceof ConfigError) {
-        formatter.error(error.message, error.hint)
+        formatter.error(error.message, { hint: error.hint })
       } else {
         const message = error instanceof Error ? error.message : 'Unknown error'
         formatter.error(`Failed to get status: ${message}`)
