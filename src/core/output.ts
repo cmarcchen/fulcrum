@@ -6,6 +6,61 @@
 import { formatError, formatErrorJson } from './errors.js'
 
 /**
+ * Exit codes for CLI commands (Story 7.3)
+ * - 0: Success
+ * - 1: Error
+ * - 2: Partial success (some tasks failed)
+ */
+export const ExitCodes = {
+  ERROR: 1,
+  PARTIAL: 2,
+  SUCCESS: 0,
+} as const
+
+export type ExitCode = (typeof ExitCodes)[keyof typeof ExitCodes]
+
+/**
+ * ANSI color codes for terminal output (Story 7.1)
+ */
+export const Colors = {
+  blue: '\u001B[34m',
+  cyan: '\u001B[36m',
+  gray: '\u001B[90m',
+  green: '\u001B[32m',
+  red: '\u001B[31m',
+  reset: '\u001B[0m',
+  yellow: '\u001B[33m',
+} as const
+
+/**
+ * Check if the terminal supports colors
+ */
+export function supportsColor(): boolean {
+  // Check common environment variables
+  if (process.env.NO_COLOR !== undefined) {
+    return false
+  }
+
+  if (process.env.FORCE_COLOR !== undefined) {
+    return true
+  }
+
+  // Check if stdout is a TTY
+  return process.stdout?.isTTY ?? false
+}
+
+/**
+ * Wrap text in color if terminal supports it
+ */
+export function colorize(text: string, color: keyof typeof Colors): string {
+  if (!supportsColor()) {
+    return text
+  }
+
+  return `${Colors[color]}${text}${Colors.reset}`
+}
+
+/**
  * Status indicators for human-readable output
  */
 export const Indicators = {
@@ -162,11 +217,12 @@ export class OutputFormatter {
       }))
     } else {
       const indicator = Indicators[output.status]
-      this.logFn(`${indicator} ${output.message}`)
+      const coloredIndicator = this.colorizeIndicator(indicator, output.status)
+      this.logFn(`${coloredIndicator} ${output.message}`)
 
       if (output.details) {
         for (const [key, value] of Object.entries(output.details)) {
-          this.logFn(`  ${key}: ${String(value)}`)
+          this.logFn(`  ${colorize(key, 'gray')}: ${String(value)}`)
         }
       }
     }
@@ -220,6 +276,20 @@ export class OutputFormatter {
    */
   warning(message: string, details?: OutputData): void {
     this.status({ details, message, status: 'warning' })
+  }
+
+  /**
+   * Colorize an indicator based on its type
+   */
+  private colorizeIndicator(indicator: string, type: IndicatorType): string {
+    const colorMap: Record<IndicatorType, keyof typeof Colors> = {
+      error: 'red',
+      info: 'blue',
+      success: 'green',
+      warning: 'yellow',
+    }
+
+    return colorize(indicator, colorMap[type])
   }
 }
 

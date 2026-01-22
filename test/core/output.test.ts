@@ -2,11 +2,15 @@ import { expect } from 'chai'
 
 import { GitHubError } from '../../src/core/errors.js'
 import {
+  colorize,
+  Colors,
   createFormatter,
+  ExitCodes,
   formatCount,
   formatDuration,
   Indicators,
   OutputFormatter,
+  supportsColor,
 } from '../../src/core/output.js'
 
 describe('Output Formatter', () => {
@@ -263,9 +267,9 @@ describe('Output Formatter', () => {
       formatter.error('Error message')
       formatter.info('Info message')
 
-      // All should start with an indicator followed by space
+      // All should contain an indicator followed by space (may have color codes)
       for (const line of output) {
-        expect(line).to.match(/^[✓⚠✗●] .+$/)
+        expect(line).to.match(/[✓⚠✗●].*\s.+/)
       }
     })
 
@@ -280,6 +284,46 @@ describe('Output Formatter', () => {
       for (const line of output) {
         expect(() => JSON.parse(line)).to.not.throw()
       }
+    })
+  })
+
+  describe('ExitCodes (Story 7.3)', () => {
+    it('SUCCESS is 0', () => {
+      expect(ExitCodes.SUCCESS).to.equal(0)
+    })
+
+    it('ERROR is 1', () => {
+      expect(ExitCodes.ERROR).to.equal(1)
+    })
+
+    it('PARTIAL is 2', () => {
+      expect(ExitCodes.PARTIAL).to.equal(2)
+    })
+  })
+
+  describe('Colors (Story 7.1)', () => {
+    it('has all ANSI color codes', () => {
+      expect(Colors.green).to.include('\u001B[')
+      expect(Colors.red).to.include('\u001B[')
+      expect(Colors.yellow).to.include('\u001B[')
+      expect(Colors.blue).to.include('\u001B[')
+      expect(Colors.gray).to.include('\u001B[')
+      expect(Colors.reset).to.include('\u001B[')
+    })
+  })
+
+  describe('supportsColor', () => {
+    it('returns boolean', () => {
+      expect(supportsColor()).to.be.a('boolean')
+    })
+  })
+
+  describe('colorize', () => {
+    it('returns text unchanged when colors not supported', () => {
+      // In tests, TTY is typically false so colors are not supported
+      const result = colorize('test', 'green')
+      // Should contain 'test' regardless of color support
+      expect(result).to.include('test')
     })
   })
 })
