@@ -60,6 +60,7 @@ export type ProgressLogFn = (message: string) => void
  */
 export interface WorkerConfig {
   cwd?: string
+  dryRun?: boolean
   host?: string
   maxBudgetUsd?: number
   maxTasks?: number
@@ -266,6 +267,39 @@ export class Worker {
         { issueNumber: claimResult.issue.number, title: claimResult.issue.title },
         'Task claimed successfully'
       )
+
+      // ═══════════════════════════════════════════════════════════════
+      // DRY-RUN: Preview mode - show what would be done without executing
+      // ═══════════════════════════════════════════════════════════════
+      if (this.config.dryRun) {
+        this.logger.info(
+          { issueNumber: claimResult.issue.number, title: claimResult.issue.title },
+          'DRY-RUN: Would process this task'
+        )
+
+        // Release the claim since we're not actually doing work
+        await releaseClaim(
+          this.client!,
+          owner,
+          repo,
+          claimResult.issue.number
+        )
+
+        this.logger.info(
+          { issueNumber: claimResult.issue.number },
+          'DRY-RUN: Claim released'
+        )
+
+        result.state = 'completed'
+        result.durationMs = Date.now() - startTime
+        result.skipReason = {
+          category: 'dry-run',
+          code: 'DRY_RUN',
+          message: `Dry-run mode: Would have processed issue #${claimResult.issue.number}: ${claimResult.issue.title}`,
+        }
+        this.state = 'idle'
+        return result
+      }
 
       // ═══════════════════════════════════════════════════════════════
       // Phase 2: BRANCH - Create a feature branch for the issue

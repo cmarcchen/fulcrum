@@ -23,9 +23,15 @@ export default class Start extends Command {
   static examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --once',
+    '<%= config.bin %> <%= command.id %> --dry-run',
     '<%= config.bin %> <%= command.id %> --json',
   ]
   static flags = {
+    'dry-run': Flags.boolean({
+      char: 'd',
+      default: false,
+      description: 'Preview what would be done without making changes (claims issues but does not execute)',
+    }),
     json: Flags.boolean({
       default: false,
       description: 'Output in JSON format',
@@ -139,8 +145,13 @@ export default class Start extends Command {
         formatter.info(`Budget limit: $${maxBudgetUsd.toFixed(2)}`)
       }
 
+      if (flags['dry-run'] && !flags.json) {
+        formatter.warning('DRY RUN MODE - No changes will be made')
+      }
+
       const worker = createWorker({
         cwd: process.cwd(),
+        dryRun: flags['dry-run'],
         host,
         maxBudgetUsd,
         maxTasks: flags.once ? 1 : Number.POSITIVE_INFINITY,
