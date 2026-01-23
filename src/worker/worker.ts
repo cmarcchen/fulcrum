@@ -1,16 +1,20 @@
 /**
  * Worker module - main task execution loop
- * Orchestrates claiming, execution, and continuation of tasks
+ * Orchestrates claiming, branch creation, execution, testing, and PR creation
  */
 
 import type { Octokit } from '@octokit/rest'
 
 import type { Issue } from '../github/issues.js'
+import type { PullRequestResult } from '../github/pull-request.js'
 
 import { getLogger } from '../core/logger.js'
 import { createGitHubClient } from '../github/client.js'
 import { getActionableIssues } from '../github/issues.js'
+import { createPullRequest } from '../github/pull-request.js'
+import { type BranchResult, createFeatureBranch } from './branch.js'
 import { claimNextAvailableIssue, type ClaimResult, releaseClaim } from './claim.js'
+import { assessConfidence, type ConfidenceResult } from './confidence.js'
 import { executeTask, type ExecutionResult } from './executor.js'
 import { runTests, type TestResult } from './testing.js'
 import { createTimebox, type TimeboxManager, type TimeboxStatus } from './timebox.js'
@@ -18,7 +22,7 @@ import { createTimebox, type TimeboxManager, type TimeboxStatus } from './timebo
 /**
  * Worker state
  */
-export type WorkerState = 'claiming' | 'completed' | 'executing' | 'failed' | 'idle' | 'skipped' | 'testing'
+export type WorkerState = 'branching' | 'claiming' | 'completed' | 'creating-pr' | 'executing' | 'failed' | 'idle' | 'skipped' | 'testing'
 
 /**
  * Skip reason for blocked tasks
@@ -33,10 +37,13 @@ export interface SkipReason {
  * Task completion result
  */
 export interface TaskCompletionResult {
+  branchResult: BranchResult | null
   claimResult: ClaimResult | null
+  confidenceResult: ConfidenceResult | null
   durationMs: number
   executionResult: ExecutionResult | null
   issueNumber: null | number
+  prResult: null | PullRequestResult
   skipReason: null | SkipReason
   state: WorkerState
   testResult: null | TestResult
@@ -70,6 +77,7 @@ export const DEFAULT_POLL_INTERVAL_MS = 30_000
  */
 export class Worker {
   private client: null | Octokit = null
+  private currentBranch: null | string = null
   private currentIssue: Issue | null = null
   private readonly logger = getLogger()
   private state: WorkerState = 'idle'
@@ -125,11 +133,17 @@ export class Worker {
   }
 
   /**
-   * Process a single task
+   * Process a single task through the full workflow:
+   * 1. Claim issue
+   * 2. Create feature branch
+   * 3. Execute task with Claude Code
+   * 4. Run tests
+   * 5. Assess confidence
+   * 6. Create PR
    */
   async processTask(): Promise<TaskCompletionResult> {
     const startTime = Date.now()
-    const { cwd, owner, repo, timeboxMs } = this.config
+    const { cwd, host, owner, repo, timeboxMs } = this.config
 
     // Initialize client if needed
     if (!this.client) {
@@ -138,26 +152,32 @@ export class Worker {
 
     // Reset state
     this.currentIssue = null
+    this.currentBranch = null
     this.timebox = createTimebox(timeboxMs)
 
     const result: TaskCompletionResult = {
+      branchResult: null,
       claimResult: null,
+      confidenceResult: null,
       durationMs: 0,
       executionResult: null,
       issueNumber: null,
+      prResult: null,
       skipReason: null,
       state: 'idle',
       testResult: null,
     }
 
     try {
-      // Phase 1: Claim
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 1: CLAIM - Find and claim an available issue
+      // ═══════════════════════════════════════════════════════════════
       this.state = 'claiming'
-      this.logger.info('Claiming next available task')
+      this.logger.info('Phase 1: Claiming next available task')
 
       const issues = await getActionableIssues(owner, repo, {
         client: this.client!,
-        host: this.config.host,
+        host,
       })
 
       if (issues.length === 0) {
@@ -170,7 +190,7 @@ export class Worker {
 
       const claimResult = await claimNextAvailableIssue(owner, repo, issues, {
         client: this.client!,
-        host: this.config.host,
+        host,
       })
 
       if (!claimResult?.claimed) {
@@ -186,13 +206,36 @@ export class Worker {
       this.currentIssue = claimResult.issue
 
       this.logger.info(
-        { issueNumber: claimResult.issue.number },
+        { issueNumber: claimResult.issue.number, title: claimResult.issue.title },
         'Task claimed successfully'
       )
 
-      // Phase 2: Execute
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 2: BRANCH - Create a feature branch for the issue
+      // ═══════════════════════════════════════════════════════════════
+      this.state = 'branching'
+      this.timebox.checkAndWarn()
+      this.logger.info({ issueNumber: claimResult.issue.number }, 'Phase 2: Creating feature branch')
+
+      const branchResult = await createFeatureBranch(claimResult.issue.number, {
+        cwd,
+        push: true,
+      })
+
+      result.branchResult = branchResult
+      this.currentBranch = branchResult.branchName
+
+      this.logger.info(
+        { branchName: branchResult.branchName, issueNumber: claimResult.issue.number },
+        'Feature branch created'
+      )
+
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 3: EXECUTE - Run Claude Code to implement the task
+      // ═══════════════════════════════════════════════════════════════
       this.state = 'executing'
       this.timebox.checkAndWarn()
+      this.logger.info({ issueNumber: claimResult.issue.number }, 'Phase 3: Executing task with Claude Code')
 
       const executionResult = await executeTask(claimResult.issue, {
         cwd,
@@ -203,25 +246,41 @@ export class Worker {
 
       if (!executionResult.success) {
         this.logger.warn(
-          { issueNumber: claimResult.issue.number },
+          { exitCode: executionResult.exitCode, issueNumber: claimResult.issue.number },
           'Task execution failed'
         )
-        this.state = 'failed'
-        result.state = 'failed'
-        result.durationMs = Date.now() - startTime
-        return result
+        // Continue to create PR even on failure (shows attempt was made)
       }
 
-      // Phase 3: Test
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 4: TEST - Run test suite to validate implementation
+      // ═══════════════════════════════════════════════════════════════
       this.state = 'testing'
       this.timebox.checkAndWarn()
 
-      if (!this.timebox.isExpired()) {
+      if (this.timebox.isExpired()) {
+        this.logger.warn(
+          { issueNumber: claimResult.issue.number },
+          'Skipping tests - timebox expired'
+        )
+      } else {
+        this.logger.info({ issueNumber: claimResult.issue.number }, 'Phase 4: Running tests')
+
         try {
           const testResult = await runTests(cwd, {
             timeoutMs: Math.min(this.timebox.getRemainingMs(), 5 * 60 * 1000),
           })
           result.testResult = testResult
+
+          this.logger.info(
+            {
+              failed: testResult.failedCount,
+              issueNumber: claimResult.issue.number,
+              passed: testResult.passedCount,
+              success: testResult.success,
+            },
+            'Tests completed'
+          )
         } catch (error) {
           this.logger.warn(
             { error, issueNumber: claimResult.issue.number },
@@ -230,23 +289,91 @@ export class Worker {
         }
       }
 
-      // Complete
-      this.state = 'completed'
-      result.state = 'completed'
-      this.tasksCompleted++
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 5: CONFIDENCE - Assess confidence level
+      // ═══════════════════════════════════════════════════════════════
+      this.logger.info({ issueNumber: claimResult.issue.number }, 'Phase 5: Assessing confidence')
+
+      const confidenceResult = assessConfidence({
+        changesCommitted: executionResult.success, // Assume success means changes were made
+        executionResult,
+        testResult: result.testResult,
+        timedOut: executionResult.timedOut,
+      })
+
+      result.confidenceResult = confidenceResult
 
       this.logger.info(
         {
+          confidence: confidenceResult.level,
+          issueNumber: claimResult.issue.number,
+          score: confidenceResult.score,
+        },
+        'Confidence assessed'
+      )
+
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 6: PR - Create pull request with results
+      // ═══════════════════════════════════════════════════════════════
+      this.state = 'creating-pr'
+      this.logger.info({ issueNumber: claimResult.issue.number }, 'Phase 6: Creating pull request')
+
+      try {
+        const prResult = await createPullRequest({
+          client: this.client!,
+          confidence: confidenceResult,
+          headBranch: branchResult.branchName,
+          issue: claimResult.issue,
+          owner,
+          repo,
+        })
+
+        result.prResult = prResult
+
+        this.logger.info(
+          {
+            issueNumber: claimResult.issue.number,
+            prNumber: prResult.number,
+            prUrl: prResult.htmlUrl,
+          },
+          'Pull request created'
+        )
+      } catch (error) {
+        this.logger.error(
+          { error, issueNumber: claimResult.issue.number },
+          'Failed to create pull request'
+        )
+        // Don't fail the whole task if PR creation fails
+        // The work is still preserved in the branch
+      }
+
+      // ═══════════════════════════════════════════════════════════════
+      // COMPLETE - Task processing finished
+      // ═══════════════════════════════════════════════════════════════
+      const finalState = executionResult.success ? 'completed' : 'failed'
+      this.state = finalState
+      result.state = finalState
+
+      if (executionResult.success) {
+        this.tasksCompleted++
+      }
+
+      this.logger.info(
+        {
+          branchName: branchResult.branchName,
+          confidence: confidenceResult.level,
           durationMs: Date.now() - startTime,
           issueNumber: claimResult.issue.number,
+          prCreated: result.prResult !== null,
+          state: finalState,
           tasksCompleted: this.tasksCompleted,
         },
-        'Task completed successfully'
+        'Task processing complete'
       )
     } catch (error) {
       this.logger.error(
-        { error, issueNumber: this.currentIssue?.number },
-        'Task processing failed'
+        { branchName: this.currentBranch, error, issueNumber: this.currentIssue?.number },
+        'Task processing failed with error'
       )
       this.state = 'failed'
       result.state = 'failed'

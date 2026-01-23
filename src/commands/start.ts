@@ -180,7 +180,19 @@ export default class Start extends Command {
   ): void {
     if (json) {
       formatter.data({
-        claimResult: result.claimResult,
+        branchResult: result.branchResult ? {
+          branchName: result.branchResult.branchName,
+          created: result.branchResult.created,
+          pushed: result.branchResult.pushed,
+        } : null,
+        claimResult: result.claimResult ? {
+          claimed: result.claimResult.claimed,
+          issueNumber: result.claimResult.issue.number,
+        } : null,
+        confidenceResult: result.confidenceResult ? {
+          level: result.confidenceResult.level,
+          score: result.confidenceResult.score,
+        } : null,
         durationMs: result.durationMs,
         executionResult: result.executionResult ? {
           exitCode: result.executionResult.exitCode,
@@ -188,6 +200,10 @@ export default class Start extends Command {
           timedOut: result.executionResult.timedOut,
         } : null,
         issueNumber: result.issueNumber,
+        prResult: result.prResult ? {
+          number: result.prResult.number,
+          url: result.prResult.htmlUrl,
+        } : null,
         state: result.state,
         testResult: result.testResult ? {
           failedCount: result.testResult.failedCount,
@@ -203,8 +219,20 @@ export default class Start extends Command {
       case 'completed': {
         formatter.success(`Task #${result.issueNumber} completed`)
         formatter.info(`Duration: ${formatDuration(result.durationMs)}`)
+        if (result.branchResult) {
+          formatter.info(`Branch: ${result.branchResult.branchName}`)
+        }
+
         if (result.testResult) {
           formatter.info(`Tests: ${result.testResult.success ? 'PASSED' : 'FAILED'} (${result.testResult.passedCount}/${result.testResult.totalCount})`)
+        }
+
+        if (result.confidenceResult) {
+          formatter.info(`Confidence: ${result.confidenceResult.level} (${Math.round(result.confidenceResult.score * 100)}%)`)
+        }
+
+        if (result.prResult) {
+          formatter.success(`PR created: ${result.prResult.htmlUrl}`)
         }
 
         break
@@ -212,8 +240,19 @@ export default class Start extends Command {
 
       case 'failed': {
         formatter.error(`Task #${result.issueNumber} failed`)
+        if (result.branchResult) {
+          formatter.info(`Branch: ${result.branchResult.branchName}`)
+        }
+
         if (result.executionResult) {
           formatter.info(`Exit code: ${result.executionResult.exitCode}`)
+          if (result.executionResult.timedOut) {
+            formatter.warning('Task timed out')
+          }
+        }
+
+        if (result.prResult) {
+          formatter.info(`PR created (with failure): ${result.prResult.htmlUrl}`)
         }
 
         break
