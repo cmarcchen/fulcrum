@@ -34,6 +34,10 @@ describe('Retry Module', () => {
       expect(TRANSIENT_GITHUB_ERRORS).to.include('API_ERROR')
     })
 
+    it('includes NETWORK_ERROR', () => {
+      expect(TRANSIENT_GITHUB_ERRORS).to.include('NETWORK_ERROR')
+    })
+
     it('includes RATE_LIMITED', () => {
       expect(TRANSIENT_GITHUB_ERRORS).to.include('RATE_LIMITED')
     })
@@ -47,6 +51,14 @@ describe('Retry Module', () => {
     it('includes PERMISSION_DENIED', () => {
       expect(PERMANENT_GITHUB_ERRORS).to.include('PERMISSION_DENIED')
     })
+
+    it('includes BRANCH_EXISTS', () => {
+      expect(PERMANENT_GITHUB_ERRORS).to.include('BRANCH_EXISTS')
+    })
+
+    it('includes NO_ISSUES_AVAILABLE', () => {
+      expect(PERMANENT_GITHUB_ERRORS).to.include('NO_ISSUES_AVAILABLE')
+    })
   })
 
   describe('TRANSIENT_CLAUDE_ERRORS', () => {
@@ -57,11 +69,23 @@ describe('Retry Module', () => {
     it('includes TIMEOUT', () => {
       expect(TRANSIENT_CLAUDE_ERRORS).to.include('TIMEOUT')
     })
+
+    it('includes SESSION_INVALID', () => {
+      expect(TRANSIENT_CLAUDE_ERRORS).to.include('SESSION_INVALID')
+    })
   })
 
   describe('PERMANENT_CLAUDE_ERRORS', () => {
     it('includes NOT_INSTALLED', () => {
       expect(PERMANENT_CLAUDE_ERRORS).to.include('NOT_INSTALLED')
+    })
+
+    it('includes BUDGET_EXCEEDED', () => {
+      expect(PERMANENT_CLAUDE_ERRORS).to.include('BUDGET_EXCEEDED')
+    })
+
+    it('includes EXECUTION_FAILED', () => {
+      expect(PERMANENT_CLAUDE_ERRORS).to.include('EXECUTION_FAILED')
     })
   })
 

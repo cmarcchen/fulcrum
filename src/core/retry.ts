@@ -50,6 +50,7 @@ export interface RetryResult<T> {
  */
 export const TRANSIENT_GITHUB_ERRORS: GitHubErrorCode[] = [
   'API_ERROR',
+  'NETWORK_ERROR',
   'RATE_LIMITED',
 ]
 
@@ -58,9 +59,12 @@ export const TRANSIENT_GITHUB_ERRORS: GitHubErrorCode[] = [
  */
 export const PERMANENT_GITHUB_ERRORS: GitHubErrorCode[] = [
   'AUTH_FAILED',
-  'PERMISSION_DENIED',
-  'REPO_NOT_FOUND',
+  'BRANCH_EXISTS',
   'ISSUE_NOT_FOUND',
+  'NO_ISSUES_AVAILABLE',
+  'PERMISSION_DENIED',
+  'PR_CREATE_FAILED',
+  'REPO_NOT_FOUND',
 ]
 
 /**
@@ -68,6 +72,7 @@ export const PERMANENT_GITHUB_ERRORS: GitHubErrorCode[] = [
  */
 export const TRANSIENT_CLAUDE_ERRORS: ClaudeErrorCode[] = [
   'API_ERROR',
+  'SESSION_INVALID',
   'TIMEOUT',
 ]
 
@@ -75,6 +80,8 @@ export const TRANSIENT_CLAUDE_ERRORS: ClaudeErrorCode[] = [
  * Claude error codes that indicate permanent failures (should not be retried)
  */
 export const PERMANENT_CLAUDE_ERRORS: ClaudeErrorCode[] = [
+  'BUDGET_EXCEEDED',
+  'EXECUTION_FAILED',
   'NOT_INSTALLED',
   'PARSE_ERROR',
 ]

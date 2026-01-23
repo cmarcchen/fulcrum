@@ -63,22 +63,24 @@ export type GitHubErrorCode =
   | 'AUTH_FAILED'
   | 'BRANCH_EXISTS'
   | 'ISSUE_NOT_FOUND'
+  | 'NETWORK_ERROR'
+  | 'NO_ISSUES_AVAILABLE'
   | 'PERMISSION_DENIED'
   | 'PR_CREATE_FAILED'
   | 'RATE_LIMITED'
   | 'REPO_NOT_FOUND'
 
 const GITHUB_HINTS: Record<GitHubErrorCode, string> = {
-  API_ERROR: 'Check your network connection and try again',
+  API_ERROR: 'Check your network connection and GitHub status (https://githubstatus.com)',
   AUTH_FAILED: "Run 'gh auth login' to authenticate with GitHub",
-  BRANCH_EXISTS: 'Use a different branch name or delete the existing branch',
-  ISSUE_NOT_FOUND: 'Verify the issue number and repository are correct',
-  PERMISSION_DENIED:
-    'Ensure you have write access to the repository',
-  PR_CREATE_FAILED: 'Check branch status and try again',
-  RATE_LIMITED: 'Wait a few minutes before retrying',
-  REPO_NOT_FOUND:
-    "Verify the repository URL is correct and you have access",
+  BRANCH_EXISTS: "Delete the existing branch with 'git push origin --delete <branch>' or use --force",
+  ISSUE_NOT_FOUND: 'Verify the issue number exists and is open in the repository',
+  NETWORK_ERROR: 'Check your internet connection and try again. If using VPN, try disabling it temporarily.',
+  NO_ISSUES_AVAILABLE: "Create issues labeled 'fulcrum' or 'good first issue' in the repository",
+  PERMISSION_DENIED: "Ensure you have write access. Run 'gh repo view' to check permissions.",
+  PR_CREATE_FAILED: 'Ensure the branch has commits and is pushed. Check for draft PR or existing PR.',
+  RATE_LIMITED: 'GitHub API rate limit hit. Wait 5-10 minutes or use a personal access token for higher limits.',
+  REPO_NOT_FOUND: "Verify the repository URL. Run 'gh repo view <owner/repo>' to test access.",
 }
 
 /**
@@ -104,19 +106,21 @@ export class GitHubError extends FulcrumError {
 
 export type ClaudeErrorCode =
   | 'API_ERROR'
+  | 'BUDGET_EXCEEDED'
   | 'EXECUTION_FAILED'
   | 'NOT_INSTALLED'
   | 'PARSE_ERROR'
+  | 'SESSION_INVALID'
   | 'TIMEOUT'
 
 const CLAUDE_HINTS: Record<ClaudeErrorCode, string> = {
-  API_ERROR: 'Check your Claude API key and network connection',
-  EXECUTION_FAILED:
-    'Review the task logs for details and retry',
-  NOT_INSTALLED:
-    "Install Claude Code CLI: npm install -g @anthropic-ai/claude-code",
-  PARSE_ERROR: 'This may be a bug - please report it',
-  TIMEOUT: 'The task took too long - consider breaking it into smaller tasks',
+  API_ERROR: 'Check your API key with ANTHROPIC_API_KEY env var. Verify at https://console.anthropic.com',
+  BUDGET_EXCEEDED: "Increase --max-budget-usd or review cost efficiency. Current task used more than allocated budget.",
+  EXECUTION_FAILED: "Review the task logs with 'fulcrum logs'. Check for permission issues or invalid code changes.",
+  NOT_INSTALLED: "Install Claude Code CLI: Run 'npm install -g @anthropic-ai/claude-code' then 'claude --version'",
+  PARSE_ERROR: 'Claude returned invalid JSON. This may be a bug - please report with logs at github.com/cmarcchen/fulcrum/issues',
+  SESSION_INVALID: 'Session ID is invalid or expired. The task will start fresh with a new session.',
+  TIMEOUT: "Task exceeded time limit. Use 'fulcrum retry' to continue, or break the issue into smaller tasks.",
 }
 
 /**
@@ -142,6 +146,7 @@ export class ClaudeError extends FulcrumError {
 
 export type ConfigErrorCode =
   | 'ALREADY_INITIALIZED'
+  | 'DIRTY_WORKING_TREE'
   | 'INVALID_CONFIG'
   | 'INVALID_REPO_URL'
   | 'MISSING_CONFIG'
@@ -151,21 +156,15 @@ export type ConfigErrorCode =
   | 'REPO_MISMATCH'
 
 const CONFIG_HINTS: Record<ConfigErrorCode, string> = {
-  ALREADY_INITIALIZED:
-    "Use 'fulcrum init --force' to reinitialize",
-  INVALID_CONFIG:
-    "Check your configuration file format and required fields",
-  INVALID_REPO_URL:
-    "Use format: 'owner/repo' or 'https://github.com/owner/repo'",
-  MISSING_CONFIG:
-    "Run 'fulcrum init <repo>' to initialize the project",
-  MISSING_ENV_VAR: 'Set the required environment variable and try again',
-  NOT_GIT_REPO:
-    'Run fulcrum from inside a cloned GitHub repository',
-  NOT_INITIALIZED:
-    "Run 'fulcrum init <repo-url>' to initialize",
-  REPO_MISMATCH:
-    'Run fulcrum from inside the correct repository clone',
+  ALREADY_INITIALIZED: "Use 'fulcrum init --force' to reinitialize, or delete .fulcrum/ directory",
+  DIRTY_WORKING_TREE: "Commit or stash your changes first. Run 'git status' to see uncommitted files.",
+  INVALID_CONFIG: "Check .fulcrum/config.json format. Delete and run 'fulcrum init' to regenerate.",
+  INVALID_REPO_URL: "Use format: 'owner/repo' or 'https://github.com/owner/repo'. Example: 'fulcrum init myorg/myrepo'",
+  MISSING_CONFIG: "Run 'fulcrum init <repo>' to initialize. Example: 'fulcrum init owner/repo'",
+  MISSING_ENV_VAR: 'Set the required environment variable. Example: export GITHUB_TOKEN=your_token',
+  NOT_GIT_REPO: "Run 'git clone <repo-url>' first, then cd into the directory and run fulcrum",
+  NOT_INITIALIZED: "Run 'fulcrum init <repo-url>' first. Example: 'fulcrum init https://github.com/owner/repo'",
+  REPO_MISMATCH: "You're in the wrong directory. Run 'fulcrum status' to see configured repo, or cd to correct directory.",
 }
 
 /**
@@ -194,19 +193,22 @@ export type TaskErrorCode =
   | 'BLOCKED'
   | 'BRANCH_FAILED'
   | 'BUILD_FAILED'
+  | 'COMMIT_FAILED'
   | 'INVALID_STATE'
   | 'NOT_FOUND'
+  | 'PUSH_FAILED'
   | 'TEST_FAILED'
 
 const TASK_HINTS: Record<TaskErrorCode, string> = {
-  ALREADY_CLAIMED: 'This issue is being worked on by another worker',
-  BLOCKED:
-    'The task has unresolved dependencies - check linked issues',
-  BRANCH_FAILED: 'Ensure git repository is clean and you have push access',
-  BUILD_FAILED: 'Review build errors in the logs and fix the issues',
-  INVALID_STATE: 'The task is in an unexpected state - check its status',
-  NOT_FOUND: 'The task may have been completed or cancelled',
-  TEST_FAILED: 'Review test failures in the logs and fix the issues',
+  ALREADY_CLAIMED: "This issue has 'fulcrum:claimed' label. Wait for the current worker to finish or manually remove the label.",
+  BLOCKED: "The task has unresolved dependencies. Check linked issues in the GitHub issue description.",
+  BRANCH_FAILED: "Ensure git repo is clean ('git status') and you have push access ('gh repo view').",
+  BUILD_FAILED: "Review build errors with 'fulcrum logs'. Common issues: missing deps, TypeScript errors.",
+  COMMIT_FAILED: "Git commit failed. Check for pre-commit hooks or staged file issues with 'git status'.",
+  INVALID_STATE: "The task is in an unexpected state. Use 'fulcrum status' to check, or 'fulcrum stop' to reset.",
+  NOT_FOUND: "The issue may have been closed, deleted, or completed. Check GitHub for current status.",
+  PUSH_FAILED: "Git push failed. Check remote access with 'git push --dry-run' and branch protection rules.",
+  TEST_FAILED: "Tests failed during validation. Review with 'fulcrum logs' and fix failing tests manually.",
 }
 
 /**

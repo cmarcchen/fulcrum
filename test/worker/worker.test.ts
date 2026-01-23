@@ -82,6 +82,26 @@ describe('Worker Task Continuation', () => {
 
       expect(worker).to.be.instanceOf(Worker)
     })
+
+    it('accepts dryRun configuration', () => {
+      const worker = createWorker({
+        dryRun: true,
+        owner: 'owner',
+        repo: 'repo',
+      })
+
+      expect(worker).to.be.instanceOf(Worker)
+    })
+
+    it('accepts maxBudgetUsd configuration', () => {
+      const worker = createWorker({
+        maxBudgetUsd: 5,
+        owner: 'owner',
+        repo: 'repo',
+      })
+
+      expect(worker).to.be.instanceOf(Worker)
+    })
   })
 
   describe('WorkerState', () => {
