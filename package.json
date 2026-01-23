@@ -10,7 +10,7 @@
   "dependencies": {
     "@oclif/core": "^4",
     "@oclif/plugin-help": "^6",
-    "@octokit/rest": "^21",
+    "@octokit/rest": "^22",
     "execa": "^9",
     "pino": "^9",
     "pino-roll": "^4.0.0"
