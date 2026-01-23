@@ -18,6 +18,7 @@ export interface RetryResult {
   branchName: null | string
   issueNumber: number
   retryCount: number
+  sessionId?: string
   success: boolean
 }
 
@@ -34,6 +35,11 @@ export default class Retry extends Command {
     '<%= config.bin %> <%= command.id %> 123 --json',
   ]
   static flags = {
+    continue: Flags.boolean({
+      char: 'c',
+      default: false,
+      description: 'Continue from previous session (if available)',
+    }),
     json: Flags.boolean({
       default: false,
       description: 'Output in JSON format',
@@ -83,11 +89,17 @@ export default class Retry extends Command {
         )
       }
 
+      // Get session ID if continuing
+      const sessionId = flags.continue ? stateData.sessionIds?.[issueNumber] : undefined
+
       // Queue task for retry
-      const result = await queueTaskForRetry(issueNumber, retryCount, stateData)
+      const result = await queueTaskForRetry(issueNumber, retryCount, stateData, {
+        continueSession: flags.continue,
+        sessionId,
+      })
 
       logger.info(
-        { branchName: result.branchName, issueNumber, retryCount },
+        { branchName: result.branchName, continueSession: flags.continue, issueNumber, retryCount, sessionId },
         'Task queued for retry'
       )
 
@@ -95,14 +107,21 @@ export default class Retry extends Command {
       if (flags.json) {
         formatter.data({
           branchName: result.branchName,
+          continueSession: flags.continue,
           issueNumber: result.issueNumber,
           retryCount: result.retryCount,
+          sessionId: result.sessionId,
           success: result.success,
         })
       } else {
-        formatter.success(`Task #${issueNumber} queued for retry (attempt ${retryCount}/${MAX_RETRY_ATTEMPTS})`)
+        const sessionNote = flags.continue && result.sessionId ? ' (resuming session)' : ''
+        formatter.success(`Task #${issueNumber} queued for retry (attempt ${retryCount}/${MAX_RETRY_ATTEMPTS})${sessionNote}`)
         if (result.branchName) {
           formatter.info(`  Branch: ${result.branchName}`)
+        }
+
+        if (result.sessionId) {
+          formatter.info(`  Session: ${result.sessionId}`)
         }
       }
     } catch (error) {
@@ -123,8 +142,18 @@ export default class Retry extends Command {
  */
 interface StateFileData {
   failedTasks?: FailedTaskInfo[]
-  pendingRetries?: number[]
+  pendingRetries?: PendingRetryInfo[]
   retryCounts?: Record<number, number>
+  sessionIds?: Record<number, string>
+}
+
+/**
+ * Pending retry info with optional session
+ */
+interface PendingRetryInfo {
+  continueSession?: boolean
+  issueNumber: number
+  sessionId?: string
 }
 
 /**
@@ -182,17 +211,30 @@ async function getExistingBranch(issueNumber: number): Promise<null | string> {
 async function queueTaskForRetry(
   issueNumber: number,
   retryCount: number,
-  stateData: StateFileData
+  stateData: StateFileData,
+  options: { continueSession?: boolean; sessionId?: string } = {}
 ): Promise<RetryResult> {
+  const { continueSession, sessionId } = options
+
   // Remove from failed tasks
   const failedTasks = stateData.failedTasks?.filter(
     (t: FailedTaskInfo) => t.issueNumber !== issueNumber
   ) ?? []
 
-  // Add to pending retries
+  // Add to pending retries with session info
   const pendingRetries = stateData.pendingRetries ?? []
-  if (!pendingRetries.includes(issueNumber)) {
-    pendingRetries.push(issueNumber)
+  const existingIndex = pendingRetries.findIndex(r => r.issueNumber === issueNumber)
+
+  const retryInfo: PendingRetryInfo = {
+    continueSession,
+    issueNumber,
+    sessionId,
+  }
+
+  if (existingIndex === -1) {
+    pendingRetries.push(retryInfo)
+  } else {
+    pendingRetries[existingIndex] = retryInfo
   }
 
   // Update retry counts
@@ -214,6 +256,7 @@ async function queueTaskForRetry(
     branchName,
     issueNumber,
     retryCount,
+    sessionId,
     success: true,
   }
 }

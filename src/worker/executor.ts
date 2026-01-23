@@ -22,6 +22,15 @@ import {
 export const DEFAULT_TIMEBOX_MS = 30 * 60 * 1000
 
 /**
+ * Generate a unique session ID for task execution
+ * Format: fulcrum-{issueNumber}-{timestamp}
+ */
+export function generateSessionId(issueNumber: number): string {
+  const timestamp = Date.now().toString(36) // Base36 for compact representation
+  return `fulcrum-${issueNumber}-${timestamp}`
+}
+
+/**
  * Result of task execution
  */
 export interface ExecutionResult {
@@ -133,13 +142,16 @@ export async function executeTask(
   const {
     cwd,
     onEvent,
-    sessionId,
+    sessionId: providedSessionId,
     streaming = true, // Default to streaming for observability
     timeoutMs = DEFAULT_TIMEBOX_MS,
   } = options
 
+  // Generate session ID if not provided (enables resume on timeout)
+  const sessionId = providedSessionId || generateSessionId(issue.number)
+
   logger.info(
-    { cwd, issueNumber: issue.number, streaming, timeoutMs },
+    { cwd, issueNumber: issue.number, sessionId, streaming, timeoutMs },
     'Starting task execution'
   )
 
