@@ -9,6 +9,7 @@ import type { Issue } from '../github/issues.js'
 import type { PullRequestResult } from '../github/pull-request.js'
 
 import { getLogger } from '../core/logger.js'
+import { createProgressCallback, ProgressDisplay } from '../core/output.js'
 import { createGitHubClient } from '../github/client.js'
 import { getActionableIssues } from '../github/issues.js'
 import { createPullRequest } from '../github/pull-request.js'
@@ -50,15 +51,22 @@ export interface TaskCompletionResult {
 }
 
 /**
+ * Progress log function type
+ */
+export type ProgressLogFn = (message: string) => void
+
+/**
  * Worker configuration
  */
 export interface WorkerConfig {
   cwd?: string
   host?: string
   maxTasks?: number
+  onProgress?: ProgressLogFn
   owner: string
   pollIntervalMs?: number
   repo: string
+  showProgress?: boolean
   timeboxMs?: number
 }
 
@@ -237,10 +245,34 @@ export class Worker {
       this.timebox.checkAndWarn()
       this.logger.info({ issueNumber: claimResult.issue.number }, 'Phase 3: Executing task with Claude Code')
 
+      // Set up progress display if enabled
+      const { onProgress, showProgress = true } = this.config
+      let progressDisplay: ProgressDisplay | undefined
+      let onEvent: ((event: { content?: string; isError?: boolean; name?: string; toolInput?: Record<string, unknown>; type: string }) => void) | undefined
+
+      if (showProgress && onProgress) {
+        progressDisplay = new ProgressDisplay(onProgress)
+        progressDisplay.start(claimResult.issue.number)
+        onEvent = createProgressCallback(progressDisplay)
+      }
+
       const executionResult = await executeTask(claimResult.issue, {
         cwd,
+        onEvent,
         timeoutMs: this.timebox.getRemainingMs(),
       })
+
+      // Show completion in progress display
+      if (progressDisplay) {
+        if (executionResult.timedOut) {
+          progressDisplay.timeout(executionResult.sessionId)
+        } else {
+          progressDisplay.complete(executionResult.success, {
+            costUsd: executionResult.totalCostUsd,
+            sessionId: executionResult.sessionId,
+          })
+        }
+      }
 
       result.executionResult = executionResult
 

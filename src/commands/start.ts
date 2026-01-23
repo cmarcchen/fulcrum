@@ -131,8 +131,10 @@ export default class Start extends Command {
         cwd: process.cwd(),
         host,
         maxTasks: flags.once ? 1 : Number.POSITIVE_INFINITY,
+        onProgress: flags.json ? undefined : this.log.bind(this),
         owner,
         repo,
+        showProgress: !flags.json,
         timeboxMs,
       })
 
