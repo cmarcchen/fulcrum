@@ -5,6 +5,7 @@ import { getLogger } from '../core/logger.js'
 import { createFormatter, formatCount, formatDuration } from '../core/output.js'
 import { ensureAuthenticated } from '../github/auth.js'
 import { getActionableIssues } from '../github/issues.js'
+import { createWorker, type TaskCompletionResult } from '../worker/worker.js'
 
 /**
  * Fleet status information
@@ -21,12 +22,23 @@ export default class Start extends Command {
   static description = 'Start fleet operations on the configured repository'
   static examples = [
     '<%= config.bin %> <%= command.id %>',
+    '<%= config.bin %> <%= command.id %> --once',
     '<%= config.bin %> <%= command.id %> --json',
   ]
   static flags = {
     json: Flags.boolean({
       default: false,
       description: 'Output in JSON format',
+    }),
+    once: Flags.boolean({
+      char: 'o',
+      default: false,
+      description: 'Process only one task then exit',
+    }),
+    timebox: Flags.integer({
+      char: 't',
+      default: 30,
+      description: 'Time limit per task in minutes',
     }),
   }
 
@@ -66,26 +78,31 @@ export default class Start extends Command {
         'Fleet started'
       )
 
-      // Output results
-      if (flags.json) {
-        formatter.data({
-          ...status,
-          issues: issues.map((i) => ({
-            number: i.number,
-            title: i.title,
-            url: i.url,
-          })),
-        })
-      } else if (issues.length === 0) {
-        formatter.warning('No actionable issues found in repository')
-        formatter.info(`Repository: ${owner}/${repo}`)
-        formatter.info('Create GitHub issues with clear descriptions to get started')
-      } else {
+      // Handle no issues case
+      if (issues.length === 0) {
+        if (flags.json) {
+          formatter.data({
+            ...status,
+            issues: [],
+            message: 'No actionable issues found',
+          })
+        } else {
+          formatter.warning('No actionable issues found in repository')
+          formatter.info(`Repository: ${owner}/${repo}`)
+          formatter.info('Create GitHub issues with clear descriptions to get started')
+        }
+
+        return
+      }
+
+      // Output startup info
+      if (!flags.json) {
         formatter.success(
           `Fleet started with ${formatCount(issues.length, 'available task', 'available tasks')}`
         )
         formatter.info(`Repository: ${owner}/${repo}`)
         formatter.info(`Startup time: ${formatDuration(startupTimeMs)}`)
+        formatter.info(`Timebox: ${flags.timebox} minutes per task`)
 
         formatter.blank()
         formatter.section('Available Tasks')
@@ -101,11 +118,124 @@ export default class Start extends Command {
         }
 
         formatter.blank()
-        formatter.info('Note: Worker task execution will be available in a future update')
+        formatter.section('Starting Worker')
+      }
+
+      // Step 4: Create and run the worker
+      const timeboxMs = flags.timebox * 60 * 1000
+      const worker = createWorker({
+        cwd: process.cwd(),
+        host,
+        maxTasks: flags.once ? 1 : Number.POSITIVE_INFINITY,
+        owner,
+        repo,
+        timeboxMs,
+      })
+
+      // Initialize worker
+      await worker.initialize()
+
+      if (flags.once) {
+        // Process single task
+        if (!flags.json) {
+          formatter.info('Processing single task (--once mode)')
+        }
+
+        const result = await worker.processTask()
+        this.outputTaskResult(formatter, result, flags.json)
+      } else {
+        // Run continuous worker loop
+        if (!flags.json) {
+          formatter.info('Running continuous worker loop (Ctrl+C to stop)')
+        }
+
+        await worker.run()
+
+        if (!flags.json) {
+          formatter.success(`Worker completed. Tasks processed: ${worker.getTasksCompleted()}`)
+        }
+      }
+
+      // Final JSON output
+      if (flags.json) {
+        formatter.data({
+          ...status,
+          tasksCompleted: worker.getTasksCompleted(),
+          workerState: worker.getState(),
+        })
       }
     } catch (error) {
       formatter.outputError(error)
       this.exit(1)
+    }
+  }
+
+  /**
+   * Output task result to formatter
+   */
+  private outputTaskResult(
+    formatter: ReturnType<typeof createFormatter>,
+    result: TaskCompletionResult,
+    json: boolean
+  ): void {
+    if (json) {
+      formatter.data({
+        claimResult: result.claimResult,
+        durationMs: result.durationMs,
+        executionResult: result.executionResult ? {
+          exitCode: result.executionResult.exitCode,
+          success: result.executionResult.success,
+          timedOut: result.executionResult.timedOut,
+        } : null,
+        issueNumber: result.issueNumber,
+        state: result.state,
+        testResult: result.testResult ? {
+          failedCount: result.testResult.failedCount,
+          passedCount: result.testResult.passedCount,
+          success: result.testResult.success,
+          totalCount: result.testResult.totalCount,
+        } : null,
+      })
+      return
+    }
+
+    switch (result.state) {
+      case 'completed': {
+        formatter.success(`Task #${result.issueNumber} completed`)
+        formatter.info(`Duration: ${formatDuration(result.durationMs)}`)
+        if (result.testResult) {
+          formatter.info(`Tests: ${result.testResult.success ? 'PASSED' : 'FAILED'} (${result.testResult.passedCount}/${result.testResult.totalCount})`)
+        }
+
+        break
+      }
+
+      case 'failed': {
+        formatter.error(`Task #${result.issueNumber} failed`)
+        if (result.executionResult) {
+          formatter.info(`Exit code: ${result.executionResult.exitCode}`)
+        }
+
+        break
+      }
+
+      case 'idle': {
+        formatter.info('No tasks available to process')
+        break
+      }
+
+      case 'skipped': {
+        formatter.warning(`Task #${result.issueNumber} skipped`)
+        if (result.skipReason) {
+          formatter.info(`Reason: ${result.skipReason.message}`)
+        }
+
+        break
+      }
+
+      default: {
+        formatter.info(`Task state: ${result.state}`)
+      }
     }
   }
 }
