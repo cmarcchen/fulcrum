@@ -402,8 +402,9 @@ export async function runClaudeCodeStreaming(
     : getLogger()
 
   // Build args with stream-json format
+  // Note: prompt must be at the end as a positional argument
   const claudeArgs = [
-    '--print', prompt,
+    '--print',
     '--output-format', 'stream-json',
     '--verbose',
     ...args,
@@ -413,6 +414,9 @@ export async function runClaudeCodeStreaming(
   if (sessionId) {
     claudeArgs.push('--session-id', sessionId)
   }
+
+  // Add prompt as the final positional argument
+  claudeArgs.push(prompt)
 
   logger.debug({ sessionId }, 'Starting Claude Code with streaming output')
 
@@ -428,7 +432,7 @@ export async function runClaudeCodeStreaming(
 
   const startTime = Date.now()
 
-  // Spawn with streaming
+  // Spawn with streaming - must enable stdio pipes
   const subprocess = execa('claude', claudeArgs, {
     cleanup: true,
     cwd: spawnOpts.cwd,
@@ -436,6 +440,8 @@ export async function runClaudeCodeStreaming(
     forceKillAfterDelay: spawnOpts.gracefulTimeoutMs ?? DEFAULT_GRACEFUL_TIMEOUT,
     killSignal: 'SIGTERM',
     reject: false,
+    stderr: 'pipe',
+    stdout: 'pipe',
     timeout: spawnOpts.timeoutMs,
   })
 

@@ -3,6 +3,8 @@
  * Spawns Claude Code to implement changes based on issue requirements
  */
 
+import { randomUUID } from 'node:crypto'
+
 import type { Issue } from '../github/issues.js'
 
 import { ClaudeError } from '../core/errors.js'
@@ -23,11 +25,10 @@ export const DEFAULT_TIMEBOX_MS = 30 * 60 * 1000
 
 /**
  * Generate a unique session ID for task execution
- * Format: fulcrum-{issueNumber}-{timestamp}
+ * Must be a valid UUID as required by Claude Code CLI
  */
-export function generateSessionId(issueNumber: number): string {
-  const timestamp = Date.now().toString(36) // Base36 for compact representation
-  return `fulcrum-${issueNumber}-${timestamp}`
+export function generateSessionId(_issueNumber: number): string {
+  return randomUUID()
 }
 
 /**
