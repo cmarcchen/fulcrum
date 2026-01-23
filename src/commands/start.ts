@@ -30,6 +30,10 @@ export default class Start extends Command {
       default: false,
       description: 'Output in JSON format',
     }),
+    'max-budget-usd': Flags.string({
+      char: 'b',
+      description: 'Maximum budget in USD before stopping (e.g., 5.00)',
+    }),
     once: Flags.boolean({
       char: 'o',
       default: false,
@@ -127,9 +131,18 @@ export default class Start extends Command {
 
       // Step 4: Create and run the worker
       const timeboxMs = flags.timebox * 60 * 1000
+      const maxBudgetUsd = flags['max-budget-usd']
+        ? Number.parseFloat(flags['max-budget-usd'])
+        : undefined
+
+      if (maxBudgetUsd !== undefined && !flags.json) {
+        formatter.info(`Budget limit: $${maxBudgetUsd.toFixed(2)}`)
+      }
+
       const worker = createWorker({
         cwd: process.cwd(),
         host,
+        maxBudgetUsd,
         maxTasks: flags.once ? 1 : Number.POSITIVE_INFINITY,
         onProgress: flags.json ? undefined : this.log.bind(this),
         owner,
@@ -159,6 +172,10 @@ export default class Start extends Command {
 
         if (!flags.json) {
           formatter.success(`Worker completed. Tasks processed: ${worker.getTasksCompleted()}`)
+          const totalCost = worker.getTotalCostUsd()
+          if (totalCost > 0) {
+            formatter.info(`Total cost: $${totalCost.toFixed(4)}`)
+          }
         }
       }
 
@@ -167,6 +184,9 @@ export default class Start extends Command {
         formatter.data({
           ...status,
           tasksCompleted: worker.getTasksCompleted(),
+          totalCostUsd: worker.getTotalCostUsd(),
+          totalInputTokens: worker.getTotalInputTokens(),
+          totalOutputTokens: worker.getTotalOutputTokens(),
           workerState: worker.getState(),
         })
       }

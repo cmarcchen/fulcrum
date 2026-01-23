@@ -61,6 +61,7 @@ export type ProgressLogFn = (message: string) => void
 export interface WorkerConfig {
   cwd?: string
   host?: string
+  maxBudgetUsd?: number
   maxTasks?: number
   onProgress?: ProgressLogFn
   owner: string
@@ -91,6 +92,9 @@ export class Worker {
   private state: WorkerState = 'idle'
   private tasksCompleted = 0
   private timebox: null | TimeboxManager = null
+  private totalCostUsd = 0
+  private totalInputTokens = 0
+  private totalOutputTokens = 0
 
   constructor(private readonly config: WorkerConfig) {
     this.logger.info(
@@ -128,6 +132,27 @@ export class Worker {
   }
 
   /**
+   * Get total cost in USD
+   */
+  getTotalCostUsd(): number {
+    return this.totalCostUsd
+  }
+
+  /**
+   * Get total input tokens used
+   */
+  getTotalInputTokens(): number {
+    return this.totalInputTokens
+  }
+
+  /**
+   * Get total output tokens used
+   */
+  getTotalOutputTokens(): number {
+    return this.totalOutputTokens
+  }
+
+  /**
    * Initialize the worker (create GitHub client)
    */
   async initialize(): Promise<void> {
@@ -151,7 +176,31 @@ export class Worker {
    */
   async processTask(): Promise<TaskCompletionResult> {
     const startTime = Date.now()
-    const { cwd, host, owner, repo, timeboxMs } = this.config
+    const { cwd, host, maxBudgetUsd, owner, repo, timeboxMs } = this.config
+
+    // Check budget before starting
+    if (maxBudgetUsd !== undefined && this.totalCostUsd >= maxBudgetUsd) {
+      this.logger.warn(
+        { maxBudgetUsd, totalCostUsd: this.totalCostUsd },
+        'Budget limit reached, stopping worker'
+      )
+      return {
+        branchResult: null,
+        claimResult: null,
+        confidenceResult: null,
+        durationMs: Date.now() - startTime,
+        executionResult: null,
+        issueNumber: null,
+        prResult: null,
+        skipReason: {
+          category: 'budget',
+          code: 'BUDGET_EXCEEDED',
+          message: `Budget limit of $${maxBudgetUsd.toFixed(2)} reached (spent: $${this.totalCostUsd.toFixed(4)})`,
+        },
+        state: 'skipped',
+        testResult: null,
+      }
+    }
 
     // Initialize client if needed
     if (!this.client) {
@@ -275,6 +324,29 @@ export class Worker {
       }
 
       result.executionResult = executionResult
+
+      // Accumulate cost tracking
+      if (executionResult.totalCostUsd) {
+        this.totalCostUsd += executionResult.totalCostUsd
+      }
+
+      if (executionResult.totalInputTokens) {
+        this.totalInputTokens += executionResult.totalInputTokens
+      }
+
+      if (executionResult.totalOutputTokens) {
+        this.totalOutputTokens += executionResult.totalOutputTokens
+      }
+
+      this.logger.info(
+        {
+          sessionCost: executionResult.totalCostUsd,
+          totalCost: this.totalCostUsd,
+          totalInputTokens: this.totalInputTokens,
+          totalOutputTokens: this.totalOutputTokens,
+        },
+        'Cost tracking updated'
+      )
 
       if (!executionResult.success) {
         this.logger.warn(
