@@ -7,7 +7,14 @@ import type { Issue } from '../github/issues.js'
 
 import { ClaudeError } from '../core/errors.js'
 import { getLogger } from '../core/logger.js'
-import { type ProcessResult, runClaudeCode, type SpawnOptions } from '../core/process.js'
+import {
+  type ClaudeStreamCallback,
+  type ClaudeStreamEvent,
+  type ProcessResult,
+  runClaudeCode,
+  runClaudeCodeStreaming,
+  type SpawnOptions,
+} from '../core/process.js'
 
 /**
  * Default time-box for task execution (30 minutes)
@@ -19,18 +26,31 @@ export const DEFAULT_TIMEBOX_MS = 30 * 60 * 1000
  */
 export interface ExecutionResult {
   durationMs: number
+  events?: ClaudeStreamEvent[]
   exitCode: number
   issueNumber: number
   output: string
+  sessionId?: string
   success: boolean
   timedOut: boolean
+  totalCostUsd?: number
+  totalInputTokens?: number
+  totalOutputTokens?: number
 }
+
+/**
+ * Re-export stream event type for consumers
+ */
+export type { ClaudeStreamCallback, ClaudeStreamEvent } from '../core/process.js'
 
 /**
  * Options for task execution
  */
 export interface ExecutionOptions {
   cwd?: string
+  onEvent?: ClaudeStreamCallback
+  sessionId?: string
+  streaming?: boolean
   timeoutMs?: number
 }
 
@@ -110,10 +130,16 @@ export async function executeTask(
   options: ExecutionOptions = {}
 ): Promise<ExecutionResult> {
   const logger = getLogger()
-  const { cwd, timeoutMs = DEFAULT_TIMEBOX_MS } = options
+  const {
+    cwd,
+    onEvent,
+    sessionId,
+    streaming = true, // Default to streaming for observability
+    timeoutMs = DEFAULT_TIMEBOX_MS,
+  } = options
 
   logger.info(
-    { cwd, issueNumber: issue.number, timeoutMs },
+    { cwd, issueNumber: issue.number, streaming, timeoutMs },
     'Starting task execution'
   )
 
@@ -125,12 +151,49 @@ export async function executeTask(
     'Prompt built for Claude Code'
   )
 
-  // Execute Claude Code
+  const logContext = { issueNumber: issue.number.toString() }
+
+  // Use streaming mode for real-time visibility
+  if (streaming) {
+    const streamResult = await runClaudeCodeStreaming(prompt, {
+      cwd,
+      logContext,
+      onEvent,
+      sessionId,
+      timeoutMs,
+    })
+
+    logger.info(
+      {
+        durationMs: streamResult.durationMs,
+        eventCount: streamResult.events.length,
+        exitCode: streamResult.exitCode,
+        issueNumber: issue.number,
+        sessionId: streamResult.sessionId,
+        timedOut: streamResult.timedOut,
+      },
+      'Claude Code streaming execution completed'
+    )
+
+    return {
+      durationMs: streamResult.durationMs,
+      events: streamResult.events,
+      exitCode: streamResult.exitCode,
+      issueNumber: issue.number,
+      output: streamResult.stdout || streamResult.stderr,
+      sessionId: streamResult.sessionId,
+      success: streamResult.exitCode === 0 && !streamResult.timedOut,
+      timedOut: streamResult.timedOut,
+      totalCostUsd: streamResult.totalCostUsd,
+      totalInputTokens: streamResult.totalInputTokens,
+      totalOutputTokens: streamResult.totalOutputTokens,
+    }
+  }
+
+  // Non-streaming mode (legacy)
   const spawnOptions: SpawnOptions = {
     cwd,
-    logContext: {
-      issueNumber: issue.number.toString(),
-    },
+    logContext,
     timeoutMs,
   }
 
