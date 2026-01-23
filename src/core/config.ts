@@ -143,3 +143,87 @@ export function createConfig(repo: {
 export function getRepoDisplay(config: FulcrumConfig): string {
   return `${config.github.owner}/${config.github.repo}`
 }
+
+/**
+ * Validate that the current directory's git remote matches the configured repository.
+ * This prevents accidentally running Fulcrum in the wrong directory.
+ *
+ * @param config - The loaded Fulcrum configuration
+ * @param cwd - Working directory to check
+ * @throws ConfigError if the directory doesn't match the configured repo
+ */
+export async function validateRepoMatch(
+  config: FulcrumConfig,
+  cwd: string = process.cwd()
+): Promise<void> {
+  const logger = getLogger()
+  const { execSync } = await import('node:child_process')
+
+  try {
+    // Get the git remote URL
+    const remoteUrl = execSync('git remote get-url origin', {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    }).trim()
+
+    logger.debug({ remoteUrl }, 'Checking git remote')
+
+    // Extract owner/repo from remote URL
+    // Handles: git@github.com:owner/repo.git, https://github.com/owner/repo.git, https://github.com/owner/repo
+    const patterns = [
+      /github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?$/,
+      /github\.com[:/]([^/]+)\/([^/.]+)$/,
+    ]
+
+    let matchedOwner: null | string = null
+    let matchedRepo: null | string = null
+
+    for (const pattern of patterns) {
+      const match = remoteUrl.match(pattern)
+      if (match) {
+        matchedOwner = match[1]
+        matchedRepo = match[2]
+        break
+      }
+    }
+
+    if (!matchedOwner || !matchedRepo) {
+      throw new ConfigError(
+        'REPO_MISMATCH',
+        `Could not parse git remote URL: ${remoteUrl}`,
+        'Ensure you are in a valid git repository with a GitHub remote'
+      )
+    }
+
+    // Compare with configured repo
+    const configOwner = config.github.owner.toLowerCase()
+    const configRepo = config.github.repo.toLowerCase()
+    const actualOwner = matchedOwner.toLowerCase()
+    const actualRepo = matchedRepo.toLowerCase()
+
+    if (actualOwner !== configOwner || actualRepo !== configRepo) {
+      throw new ConfigError(
+        'REPO_MISMATCH',
+        `Current directory is ${matchedOwner}/${matchedRepo} but Fulcrum is configured for ${config.github.owner}/${config.github.repo}`,
+        `Either run 'fulcrum init' in the correct repository, or cd to a clone of ${config.github.owner}/${config.github.repo}`
+      )
+    }
+
+    logger.debug(
+      { actualOwner, actualRepo, configOwner, configRepo },
+      'Repository match validated'
+    )
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      throw error
+    }
+
+    // Git command failed - likely not a git repo
+    throw new ConfigError(
+      'NOT_GIT_REPO',
+      'Current directory is not a git repository',
+      'Run fulcrum from inside a cloned GitHub repository'
+    )
+  }
+}

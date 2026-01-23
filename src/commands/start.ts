@@ -1,6 +1,6 @@
 import { Command, Flags } from '@oclif/core'
 
-import { loadConfig } from '../core/config.js'
+import { loadConfig, validateRepoMatch } from '../core/config.js'
 import { getLogger } from '../core/logger.js'
 import { createFormatter, formatCount, formatDuration } from '../core/output.js'
 import { ensureAuthenticated } from '../github/auth.js'
@@ -53,6 +53,10 @@ export default class Start extends Command {
       logger.debug('Loading configuration')
       const config = loadConfig()
       const { host, owner, repo } = config.github
+
+      // Step 1.5: Validate current directory matches configured repo
+      logger.debug('Validating repository match')
+      await validateRepoMatch(config)
 
       logger.info({ owner, repo }, 'Starting fleet')
 

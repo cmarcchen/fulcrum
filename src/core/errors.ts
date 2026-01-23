@@ -146,7 +146,9 @@ export type ConfigErrorCode =
   | 'INVALID_REPO_URL'
   | 'MISSING_CONFIG'
   | 'MISSING_ENV_VAR'
+  | 'NOT_GIT_REPO'
   | 'NOT_INITIALIZED'
+  | 'REPO_MISMATCH'
 
 const CONFIG_HINTS: Record<ConfigErrorCode, string> = {
   ALREADY_INITIALIZED:
@@ -158,8 +160,12 @@ const CONFIG_HINTS: Record<ConfigErrorCode, string> = {
   MISSING_CONFIG:
     "Run 'fulcrum init <repo>' to initialize the project",
   MISSING_ENV_VAR: 'Set the required environment variable and try again',
+  NOT_GIT_REPO:
+    'Run fulcrum from inside a cloned GitHub repository',
   NOT_INITIALIZED:
     "Run 'fulcrum init <repo-url>' to initialize",
+  REPO_MISMATCH:
+    'Run fulcrum from inside the correct repository clone',
 }
 
 /**

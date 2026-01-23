@@ -52,15 +52,17 @@ describe('start command', () => {
     // Skip if not authenticated
     it('checks authentication before starting', async () => {
       // This test will either succeed (if authenticated) or fail with AUTH_FAILED
+      // or REPO_MISMATCH if the current directory doesn't match the config
       const { stdout } = await runCommand(['start'])
 
-      // Either we get auth error, repo not found (fake repo), or success
+      // Either we get auth error, repo not found (fake repo), repo mismatch, or success
       const hasAuthError = stdout.includes('AUTH_FAILED')
       const hasRepoError = stdout.includes('REPO_NOT_FOUND') || stdout.includes('404')
+      const hasRepoMismatch = stdout.includes('REPO_MISMATCH')
       const hasSuccess = stdout.includes('Fleet started') || stdout.includes('No actionable issues')
 
-      // Test passes if we got past initialization check
-      expect(hasAuthError || hasRepoError || hasSuccess).to.be.true
+      // Test passes if we got past initialization check (or hit repo mismatch which is expected)
+      expect(hasAuthError || hasRepoError || hasRepoMismatch || hasSuccess).to.be.true
     })
   })
 
