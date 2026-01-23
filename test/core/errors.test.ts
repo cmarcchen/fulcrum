@@ -50,14 +50,16 @@ describe('Error Taxonomy', () => {
 
     it('supports all GitHub error codes', () => {
       const codes = [
-        'AUTH_FAILED',
         'API_ERROR',
+        'AUTH_FAILED',
+        'BRANCH_EXISTS',
+        'ISSUE_NOT_FOUND',
+        'NETWORK_ERROR',
+        'NO_ISSUES_AVAILABLE',
+        'PERMISSION_DENIED',
+        'PR_CREATE_FAILED',
         'RATE_LIMITED',
         'REPO_NOT_FOUND',
-        'ISSUE_NOT_FOUND',
-        'PERMISSION_DENIED',
-        'BRANCH_EXISTS',
-        'PR_CREATE_FAILED',
       ] as const
 
       for (const code of codes) {
@@ -81,11 +83,13 @@ describe('Error Taxonomy', () => {
 
     it('supports all Claude error codes', () => {
       const codes = [
-        'NOT_INSTALLED',
         'API_ERROR',
-        'TIMEOUT',
+        'BUDGET_EXCEEDED',
         'EXECUTION_FAILED',
+        'NOT_INSTALLED',
         'PARSE_ERROR',
+        'SESSION_INVALID',
+        'TIMEOUT',
       ] as const
 
       for (const code of codes) {
@@ -109,10 +113,15 @@ describe('Error Taxonomy', () => {
 
     it('supports all Config error codes', () => {
       const codes = [
-        'MISSING_CONFIG',
+        'ALREADY_INITIALIZED',
+        'DIRTY_WORKING_TREE',
         'INVALID_CONFIG',
-        'MISSING_ENV_VAR',
         'INVALID_REPO_URL',
+        'MISSING_CONFIG',
+        'MISSING_ENV_VAR',
+        'NOT_GIT_REPO',
+        'NOT_INITIALIZED',
+        'REPO_MISMATCH',
       ] as const
 
       for (const code of codes) {
@@ -136,12 +145,15 @@ describe('Error Taxonomy', () => {
 
     it('supports all Task error codes', () => {
       const codes = [
-        'NOT_FOUND',
         'ALREADY_CLAIMED',
         'BLOCKED',
-        'TEST_FAILED',
+        'BRANCH_FAILED',
         'BUILD_FAILED',
+        'COMMIT_FAILED',
         'INVALID_STATE',
+        'NOT_FOUND',
+        'PUSH_FAILED',
+        'TEST_FAILED',
       ] as const
 
       for (const code of codes) {
