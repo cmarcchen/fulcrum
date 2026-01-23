@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","cwd":"/tmp/test-repo","session_id":"770e8400-e29b-41d4-a716-446655440002"}
+{"type":"assistant","message":{"content":"Starting work..."}}
+not valid json at all
+{"type":"tool_use","id":"tool_1","name":"Read"
+{"type":"tool_result","tool_use_id":"tool_1","content":"file contents"}
+{"incomplete json
+{"type":"result","session_id":"770e8400-e29b-41d4-a716-446655440002","cost_usd":0.01,"duration_ms":10000}

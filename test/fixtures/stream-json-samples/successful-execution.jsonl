@@ -1,0 +1,10 @@
+{"type":"system","subtype":"init","cwd":"/tmp/test-repo","session_id":"550e8400-e29b-41d4-a716-446655440000"}
+{"type":"assistant","message":{"content":"I'll analyze the codebase and implement the feature."}}
+{"type":"tool_use","id":"tool_1","name":"Read","input":{"file_path":"/tmp/test-repo/src/app.ts"}}
+{"type":"tool_result","tool_use_id":"tool_1","content":"export function hello() { return 'world'; }"}
+{"type":"assistant","message":{"content":"I see the current implementation. Let me add the new feature."}}
+{"type":"tool_use","id":"tool_2","name":"Edit","input":{"file_path":"/tmp/test-repo/src/app.ts","old_string":"return 'world'","new_string":"return 'hello world'"}}
+{"type":"tool_result","tool_use_id":"tool_2","content":"File edited successfully"}
+{"type":"tool_use","id":"tool_3","name":"Bash","input":{"command":"npm test"}}
+{"type":"tool_result","tool_use_id":"tool_3","content":"All tests passed"}
+{"type":"result","session_id":"550e8400-e29b-41d4-a716-446655440000","cost_usd":0.0234,"duration_ms":45000,"usage":{"input_tokens":1500,"output_tokens":500}}
