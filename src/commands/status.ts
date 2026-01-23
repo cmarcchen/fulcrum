@@ -301,8 +301,10 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
  */
 function formatState(state: WorkerState): string {
   const stateMap: Record<WorkerState, string> = {
+    branching: '🌿 Creating branch',
     claiming: '🔄 Claiming task',
     completed: '✓ Completed',
+    'creating-pr': '📝 Creating PR',
     executing: '⚙️ Executing',
     failed: '✗ Failed',
     idle: '💤 Idle',
