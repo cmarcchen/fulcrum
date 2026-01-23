@@ -66,6 +66,53 @@ export interface ProcessResult {
 }
 
 /**
+ * Claude Code stream event types
+ * Based on --output-format stream-json documentation
+ */
+export type ClaudeStreamEventType =
+  | 'assistant'
+  | 'error'
+  | 'result'
+  | 'system'
+  | 'tool_result'
+  | 'tool_use'
+  | 'user'
+
+/**
+ * Claude Code stream event
+ */
+export interface ClaudeStreamEvent {
+  content?: string
+  costUsd?: number
+  durationMs?: number
+  id?: string
+  inputTokens?: number
+  isError?: boolean
+  name?: string
+  outputTokens?: number
+  result?: string
+  sessionId?: string
+  toolInput?: Record<string, unknown>
+  type: ClaudeStreamEventType
+}
+
+/**
+ * Callback for Claude stream events
+ */
+export type ClaudeStreamCallback = (event: ClaudeStreamEvent) => void
+
+/**
+ * Extended result with streaming data
+ */
+export interface StreamingProcessResult extends ProcessResult {
+  events: ClaudeStreamEvent[]
+  sessionId?: string
+  totalCostUsd?: number
+  totalInputTokens?: number
+  totalOutputTokens?: number
+}
+
+/**
  * Options for spawning a process
  */
 export interface SpawnOptions {
@@ -284,6 +331,214 @@ export async function runClaudeCode(
   }
 
   return result
+}
+
+/**
+ * Options for streaming Claude Code execution
+ */
+export interface StreamingClaudeOptions extends SpawnOptions {
+  onEvent?: ClaudeStreamCallback
+  sessionId?: string
+}
+
+/**
+ * Parse a line of stream-json output into a ClaudeStreamEvent
+ */
+function parseStreamEvent(line: string): ClaudeStreamEvent | null {
+  if (!line.trim()) return null
+
+  try {
+    const parsed = JSON.parse(line) as Record<string, unknown>
+
+    // Map the parsed JSON to our event structure
+    const event: ClaudeStreamEvent = {
+      type: (parsed.type as ClaudeStreamEventType) || 'system',
+    }
+
+    // Common fields
+    if (parsed.id) event.id = String(parsed.id)
+    if (parsed.session_id) event.sessionId = String(parsed.session_id)
+    if (parsed.content) event.content = String(parsed.content)
+
+    // Tool-specific fields
+    if (parsed.name) event.name = String(parsed.name)
+    if (parsed.input) event.toolInput = parsed.input as Record<string, unknown>
+    if (parsed.result) event.result = String(parsed.result)
+    if (parsed.is_error) event.isError = Boolean(parsed.is_error)
+
+    // Usage fields
+    if (parsed.usage) {
+      const usage = parsed.usage as Record<string, unknown>
+      if (usage.input_tokens) event.inputTokens = Number(usage.input_tokens)
+      if (usage.output_tokens) event.outputTokens = Number(usage.output_tokens)
+      if (usage.total_cost_usd) event.costUsd = Number(usage.total_cost_usd)
+    }
+
+    // Duration
+    if (parsed.duration_ms) event.durationMs = Number(parsed.duration_ms)
+
+    return event
+  } catch {
+    // Not valid JSON, ignore
+    return null
+  }
+}
+
+/**
+ * Run Claude Code with streaming JSON output
+ * Provides real-time visibility into execution progress
+ *
+ * @param prompt - The prompt to send to Claude
+ * @param options - Streaming options including event callback
+ * @returns StreamingProcessResult with captured events
+ */
+export async function runClaudeCodeStreaming(
+  prompt: string,
+  options: StreamingClaudeOptions = {},
+): Promise<StreamingProcessResult> {
+  const { args = [], onEvent, sessionId, ...spawnOpts } = options
+  const logger = spawnOpts.logContext
+    ? createContextLogger(getLogger(), spawnOpts.logContext)
+    : getLogger()
+
+  // Build args with stream-json format
+  const claudeArgs = [
+    '--print', prompt,
+    '--output-format', 'stream-json',
+    '--verbose',
+    ...args,
+  ]
+
+  // Add session ID if provided
+  if (sessionId) {
+    claudeArgs.push('--session-id', sessionId)
+  }
+
+  logger.debug({ sessionId }, 'Starting Claude Code with streaming output')
+
+  const events: ClaudeStreamEvent[] = []
+  let capturedSessionId: string | undefined
+  let totalInputTokens = 0
+  let totalOutputTokens = 0
+  let totalCostUsd = 0
+  let stdoutBuffer = ''
+
+  // Security: Validate command is in allowlist
+  validateCommand('claude')
+
+  const startTime = Date.now()
+
+  // Spawn with streaming
+  const subprocess = execa('claude', claudeArgs, {
+    cleanup: true,
+    cwd: spawnOpts.cwd,
+    env: spawnOpts.env ? { ...process.env, ...spawnOpts.env } : undefined,
+    forceKillAfterDelay: spawnOpts.gracefulTimeoutMs ?? DEFAULT_GRACEFUL_TIMEOUT,
+    killSignal: 'SIGTERM',
+    reject: false,
+    timeout: spawnOpts.timeoutMs,
+  })
+
+  // Process stdout line by line
+  if (subprocess.stdout) {
+    subprocess.stdout.on('data', (chunk: Buffer) => {
+      stdoutBuffer += chunk.toString()
+
+      // Process complete lines
+      const lines = stdoutBuffer.split('\n')
+      stdoutBuffer = lines.pop() || '' // Keep incomplete line in buffer
+
+      for (const line of lines) {
+        const event = parseStreamEvent(line)
+        if (event) {
+          events.push(event)
+
+          // Track session ID
+          if (event.sessionId && !capturedSessionId) {
+            capturedSessionId = event.sessionId
+            logger.debug({ sessionId: capturedSessionId }, 'Session ID captured')
+          }
+
+          // Accumulate usage stats
+          if (event.inputTokens) totalInputTokens += event.inputTokens
+          if (event.outputTokens) totalOutputTokens += event.outputTokens
+          if (event.costUsd) totalCostUsd += event.costUsd
+
+          // Log tool usage for visibility
+          if (event.type === 'tool_use' && event.name) {
+            logger.debug({ tool: event.name }, 'Tool invoked')
+          }
+
+          // Call event callback if provided
+          if (onEvent) {
+            try {
+              onEvent(event)
+            } catch (callbackError) {
+              logger.warn({ error: callbackError }, 'Event callback error')
+            }
+          }
+        }
+      }
+    })
+  }
+
+  // Wait for process to complete
+  const result = await subprocess
+
+  const durationMs = result.durationMs ?? Date.now() - startTime
+
+  // Process any remaining buffered content
+  if (stdoutBuffer.trim()) {
+    const event = parseStreamEvent(stdoutBuffer)
+    if (event) {
+      events.push(event)
+      if (onEvent) {
+        try {
+          onEvent(event)
+        } catch {
+          // Ignore callback errors
+        }
+      }
+    }
+  }
+
+  logger.info(
+    {
+      durationMs,
+      eventCount: events.length,
+      exitCode: result.exitCode,
+      sessionId: capturedSessionId,
+      timedOut: result.timedOut,
+      totalCostUsd,
+    },
+    'Claude Code streaming execution completed',
+  )
+
+  const streamingResult: StreamingProcessResult = {
+    command: 'claude',
+    durationMs,
+    events,
+    exitCode: result.exitCode ?? 0,
+    killed: result.isTerminated ?? false,
+    sessionId: capturedSessionId,
+    signal: result.isTerminated ? 'SIGTERM' : undefined,
+    stderr: String(result.stderr ?? ''),
+    stdout: String(result.stdout ?? ''),
+    timedOut: result.timedOut ?? false,
+    totalCostUsd: totalCostUsd > 0 ? totalCostUsd : undefined,
+    totalInputTokens: totalInputTokens > 0 ? totalInputTokens : undefined,
+    totalOutputTokens: totalOutputTokens > 0 ? totalOutputTokens : undefined,
+  }
+
+  // Don't throw on timeout - return partial results for debugging
+  if (result.timedOut) {
+    logger.warn(
+      { eventCount: events.length, sessionId: capturedSessionId },
+      'Claude Code timed out - partial results available',
+    )
+  }
+
+  return streamingResult
 }
 
 /**

@@ -45,6 +45,9 @@ export interface FleetStatusInfo {
   skippedTasks: SkippedTaskInfo[]
   state: WorkerState
   tasksCompleted: number
+  totalCostUsd?: number
+  totalInputTokens?: number
+  totalOutputTokens?: number
 }
 
 /**
@@ -168,6 +171,15 @@ static flags = {
     formatter.info(`State: ${formatState(fleet.state)}`)
     formatter.info(`Tasks Completed: ${fleet.tasksCompleted}`)
 
+    // Cost tracking
+    if (fleet.totalCostUsd !== undefined && fleet.totalCostUsd > 0) {
+      formatter.info(`Total Cost: $${fleet.totalCostUsd.toFixed(4)}`)
+      if (fleet.totalInputTokens !== undefined && fleet.totalOutputTokens !== undefined) {
+        const totalTokens = fleet.totalInputTokens + fleet.totalOutputTokens
+        formatter.info(`Total Tokens: ${totalTokens.toLocaleString()} (in: ${fleet.totalInputTokens.toLocaleString()}, out: ${fleet.totalOutputTokens.toLocaleString()})`)
+      }
+    }
+
     // Active task info
     if (fleet.activeTask) {
       formatter.info('')
@@ -243,6 +255,9 @@ interface StateFileData {
   state: WorkerState
   taskHistory?: Array<{ durationMs: number; timeboxMs?: number }>
   tasksCompleted: number
+  totalCostUsd?: number
+  totalInputTokens?: number
+  totalOutputTokens?: number
 }
 
 /**
@@ -283,6 +298,9 @@ async function getFleetStatus(): Promise<FleetStatusInfo> {
       skippedTasks: state.skippedTasks ?? [],
       state: state.state,
       tasksCompleted: state.tasksCompleted,
+      totalCostUsd: state.totalCostUsd,
+      totalInputTokens: state.totalInputTokens,
+      totalOutputTokens: state.totalOutputTokens,
     }
   } catch {
     // No state file or invalid - return idle

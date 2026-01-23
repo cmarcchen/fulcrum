@@ -351,3 +351,161 @@ export function formatCount(count: number, singular: string, plural?: string): s
   const label = count === 1 ? singular : (plural ?? `${singular}s`)
   return `${count} ${label}`
 }
+
+/**
+ * Progress event from Claude Code streaming
+ */
+export interface ProgressEvent {
+  content?: string
+  elapsedMs: number
+  isError?: boolean
+  name?: string
+  target?: string
+  type: 'assistant' | 'complete' | 'error' | 'start' | 'tool'
+}
+
+/**
+ * Progress display for real-time Claude Code execution feedback
+ */
+export class ProgressDisplay {
+  private readonly logFn: (message: string) => void
+  private readonly startTime: number
+  private toolCount = 0
+
+  constructor(logFn: (message: string) => void) {
+    this.logFn = logFn
+    this.startTime = Date.now()
+  }
+
+  /**
+   * Display an assistant message (thinking/reasoning)
+   */
+  assistant(content: string): void {
+    const truncated = this.truncate(content, 60)
+    this.logFn(`  ${this.formatElapsed()} ${colorize('Thinking', 'blue')}: ${truncated}`)
+  }
+
+  /**
+   * Display completion summary
+   */
+  complete(success: boolean, details?: { costUsd?: number; sessionId?: string }): void {
+    const elapsed = formatDuration(this.getElapsedMs())
+    const icon = success ? colorize(Indicators.success, 'green') : colorize(Indicators.error, 'red')
+    const status = success ? 'completed' : 'failed'
+
+    let message = `${icon} Execution ${status} in ${elapsed}`
+    if (this.toolCount > 0) {
+      message += ` (${this.toolCount} tool calls)`
+    }
+
+    this.logFn(message)
+
+    if (details?.costUsd) {
+      this.logFn(`  ${colorize('Cost', 'gray')}: $${details.costUsd.toFixed(4)}`)
+    }
+
+    if (details?.sessionId) {
+      this.logFn(`  ${colorize('Session', 'gray')}: ${details.sessionId}`)
+    }
+  }
+
+  /**
+   * Display an error
+   */
+  error(message: string): void {
+    this.logFn(`  ${this.formatElapsed()} ${colorize(Indicators.error, 'red')} ${message}`)
+  }
+
+  /**
+   * Get elapsed time since display was created
+   */
+  getElapsedMs(): number {
+    return Date.now() - this.startTime
+  }
+
+  /**
+   * Display start message
+   */
+  start(issueNumber: number): void {
+    this.logFn(`${colorize(Indicators.info, 'blue')} Executing task #${issueNumber}...`)
+  }
+
+  /**
+   * Display timeout warning
+   */
+  timeout(sessionId?: string): void {
+    this.logFn(`  ${this.formatElapsed()} ${colorize(Indicators.warning, 'yellow')} Execution timed out`)
+    if (sessionId) {
+      this.logFn(`  ${colorize('Session', 'gray')}: ${sessionId} (use --continue to resume)`)
+    }
+  }
+
+  /**
+   * Display a tool invocation
+   */
+  tool(name: string, target?: string): void {
+    this.toolCount++
+    const targetStr = target ? `: ${this.truncate(target, 50)}` : ''
+    this.logFn(`  ${this.formatElapsed()} ${colorize(name, 'cyan')}${targetStr}`)
+  }
+
+  /**
+   * Format elapsed time for display
+   */
+  private formatElapsed(): string {
+    const elapsed = this.getElapsedMs()
+    const seconds = Math.floor(elapsed / 1000)
+    return colorize(`[${seconds}s]`, 'gray')
+  }
+
+  /**
+   * Truncate string with ellipsis
+   */
+  private truncate(str: string, maxLength: number): string {
+    // Remove newlines and extra whitespace
+    const cleaned = str.replaceAll(/\s+/g, ' ').trim()
+    if (cleaned.length <= maxLength) {
+      return cleaned
+    }
+
+    return cleaned.slice(0, maxLength - 3) + '...'
+  }
+}
+
+/**
+ * Create a callback for streaming events that updates progress display
+ */
+export function createProgressCallback(
+  display: ProgressDisplay,
+): (event: { content?: string; isError?: boolean; name?: string; toolInput?: Record<string, unknown>; type: string }) => void {
+  return (event) => {
+    switch (event.type) {
+      case 'error': {
+        display.error(event.content || 'Unknown error')
+        break
+      }
+
+      case 'tool_use': {
+        // Extract target from tool input
+        let target: string | undefined
+        if (event.toolInput) {
+          // Common patterns for file targets
+          target = (event.toolInput.file_path as string)
+            || (event.toolInput.path as string)
+            || (event.toolInput.command as string)
+            || (event.toolInput.pattern as string)
+        }
+
+        display.tool(event.name || 'Unknown', target)
+        break
+      }
+
+      // Skip assistant messages by default (too verbose)
+      // case 'assistant':
+      //   if (event.content) {
+      //     display.assistant(event.content)
+      //   }
+      //   break
+    }
+  }
+}
