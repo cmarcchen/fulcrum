@@ -205,6 +205,7 @@ export function spawnProcess(
     forceKillAfterDelay: gracefulTimeoutMs, // SIGKILL after grace period
     killSignal: 'SIGTERM', // Start with SIGTERM
     reject: false, // Don't throw on non-zero exit
+    stdin: 'ignore', // Prevents subprocess from waiting for stdin
     timeout: timeoutMs,
   })
 
@@ -432,7 +433,7 @@ export async function runClaudeCodeStreaming(
 
   const startTime = Date.now()
 
-  // Spawn with streaming - must enable stdio pipes
+  // Spawn with streaming - must enable stdio pipes and ignore stdin
   const subprocess = execa('claude', claudeArgs, {
     cleanup: true,
     cwd: spawnOpts.cwd,
@@ -441,6 +442,7 @@ export async function runClaudeCodeStreaming(
     killSignal: 'SIGTERM',
     reject: false,
     stderr: 'pipe',
+    stdin: 'ignore', // Critical: prevents Claude from waiting for stdin
     stdout: 'pipe',
     timeout: spawnOpts.timeoutMs,
   })
