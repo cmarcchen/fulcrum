@@ -13,7 +13,7 @@ import { createProgressCallback, ProgressDisplay } from '../core/output.js'
 import { createGitHubClient } from '../github/client.js'
 import { getActionableIssues } from '../github/issues.js'
 import { createPullRequest } from '../github/pull-request.js'
-import { type BranchResult, createFeatureBranch } from './branch.js'
+import { type BranchResult, createFeatureBranch, pushBranch } from './branch.js'
 import { claimNextAvailableIssue, type ClaimResult, releaseClaim } from './claim.js'
 import { assessConfidence, type ConfidenceResult } from './confidence.js'
 import { executeTask, type ExecutionResult } from './executor.js'
@@ -415,6 +415,19 @@ export class Worker {
         },
         'Confidence assessed'
       )
+
+      // ═══════════════════════════════════════════════════════════════
+      // Phase 5.5: PUSH - Push any commits made by Claude Code
+      // ═══════════════════════════════════════════════════════════════
+      this.logger.info({ branchName: branchResult.branchName }, 'Phase 5.5: Pushing commits to remote')
+
+      const pushSuccess = await pushBranch(branchResult.branchName, cwd)
+      if (!pushSuccess) {
+        this.logger.warn(
+          { branchName: branchResult.branchName },
+          'Failed to push commits - PR may show no changes'
+        )
+      }
 
       // ═══════════════════════════════════════════════════════════════
       // Phase 6: PR - Create pull request with results

@@ -299,6 +299,38 @@ export async function hasUncommittedChanges(cwd?: string): Promise<boolean> {
 }
 
 /**
+ * Push current branch to remote
+ *
+ * @param branchName - Branch name to push
+ * @param cwd - Working directory
+ * @returns true if push succeeded
+ */
+export async function pushBranch(
+  branchName: string,
+  cwd?: string
+): Promise<boolean> {
+  const logger = getLogger()
+
+  logger.debug({ branchName, cwd }, 'Pushing branch to remote')
+
+  const result = await runProcess('git', {
+    args: ['push', 'origin', branchName],
+    cwd,
+  })
+
+  if (result.exitCode === 0) {
+    logger.info({ branchName }, 'Branch pushed to remote successfully')
+    return true
+  }
+
+  logger.warn(
+    { branchName, exitCode: result.exitCode, stderr: result.stderr },
+    'Failed to push branch to remote'
+  )
+  return false
+}
+
+/**
  * Delete a branch locally and optionally from remote
  *
  * @param branchName - Branch to delete
