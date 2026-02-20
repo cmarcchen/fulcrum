@@ -12,7 +12,7 @@
     "@oclif/plugin-help": "^6",
     "@octokit/rest": "^21",
     "execa": "^9",
-    "pino": "^9",
+    "pino": "^10",
     "pino-roll": "^4.0.0"
   },
   "devDependencies": {
